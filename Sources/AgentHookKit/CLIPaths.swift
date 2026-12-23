@@ -7,6 +7,9 @@ public enum CLIPaths {
     public static let marker = "agenthelper hook"
     /// Tool id used by Keep Awake hooks (kept for legacy command detection).
     public static let keepAwakeToolID = "keep-awake"
+    /// Tool id for the human-help overlay (`agenthelper human …` / MCP).
+    public static let humanToolID = "human"
+    public static let mcpServerName = "agenthelper-human"
 
     /// Absolute path of the `keepawake` CLI to embed in hook configuration.
     public static func currentCLIPath() -> String {

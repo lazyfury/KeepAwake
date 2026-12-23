@@ -2,6 +2,7 @@ import AgentHookKit
 import AgentsFeature
 import AppCore
 import Foundation
+import HumanFeature
 import IntegrationKit
 import KeepAwakeFeature
 import PowerKit
@@ -18,6 +19,9 @@ final class AppEnvironment {
     let agentsController: AgentIntegrationsController
     let shellController: ShellController
     let keepAwakeTool: KeepAwakeTool
+    let humanController: HumanHelpController
+    let humanWindowController: HumanHelpWindowController
+    let humanTool: HumanHelpTool
     let agentsTool: AgentsTool
     let registry: ToolRegistry
     let selection: ToolSelection
@@ -64,11 +68,20 @@ final class AppEnvironment {
         let agentsTool = AgentsTool(controller: agentsController)
         self.agentsTool = agentsTool
 
-        self.registry = ToolRegistry(tools: [keepAwakeTool, agentsTool])
+        // Human Help: floating guidance card for agent-requested manual steps.
+        let humanWindowController = HumanHelpWindowController()
+        self.humanWindowController = humanWindowController
+        let humanController = HumanHelpController(presenter: humanWindowController)
+        self.humanController = humanController
+        let humanTool = HumanHelpTool(controller: humanController)
+        self.humanTool = humanTool
+
+        self.registry = ToolRegistry(tools: [keepAwakeTool, humanTool, agentsTool])
         self.selection = ToolSelection(selectedToolID: keepAwakeTool.id)
         self.shellController = ShellController(launchAtLogin: LaunchAtLoginService())
 
         integration.registerHandler(toolID: keepAwakeTool.id, handler: keepAwakeTool)
+        integration.registerHandler(toolID: humanTool.id, handler: humanTool)
     }
 
     func start() {

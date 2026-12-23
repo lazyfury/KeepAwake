@@ -80,6 +80,12 @@ public final class AgentIntegrationService {
                 return IPCResponse(ok: true, need: "none", version: AppInfo.version)
             }
             return handler.handleHookRequest(request)
+        case "human":
+            let toolID = (request.tool?.isEmpty == false) ? request.tool! : CLIPaths.humanToolID
+            guard let handler = handlers[toolID] else {
+                return IPCResponse(ok: false, error: "Human help tool is unavailable")
+            }
+            return handler.handleHookRequest(request)
         default:
             return IPCResponse(ok: false, error: "bad request")
         }

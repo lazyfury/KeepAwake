@@ -14,6 +14,10 @@ public struct IPCRequest: Codable, Sendable, Equatable {
     public var pid: Int32?
     public var pidStart: UInt64?
     public var ts: Double?
+    // Human-help IPC (`op == "human"`): action is request / status / cancel.
+    public var action: String?
+    public var requestID: String?
+    public var humanRequest: HumanHelpRequest?
 
     public init(
         v: Int = 1,
@@ -24,7 +28,10 @@ public struct IPCRequest: Codable, Sendable, Equatable {
         session: String? = nil,
         pid: Int32? = nil,
         pidStart: UInt64? = nil,
-        ts: Double? = nil
+        ts: Double? = nil,
+        action: String? = nil,
+        requestID: String? = nil,
+        humanRequest: HumanHelpRequest? = nil
     ) {
         self.v = v
         self.op = op
@@ -35,6 +42,9 @@ public struct IPCRequest: Codable, Sendable, Equatable {
         self.pid = pid
         self.pidStart = pidStart
         self.ts = ts
+        self.action = action
+        self.requestID = requestID
+        self.humanRequest = humanRequest
     }
 
     public static func ping() -> IPCRequest {
@@ -47,17 +57,27 @@ public struct IPCResponse: Codable, Sendable, Equatable {
     public var need: String?
     public var version: String?
     public var error: String?
+    public var humanHelp: HumanHelpStatus?
 
-    public init(ok: Bool, need: String? = nil, version: String? = nil, error: String? = nil) {
+    public init(
+        ok: Bool,
+        need: String? = nil,
+        version: String? = nil,
+        error: String? = nil,
+        humanHelp: HumanHelpStatus? = nil
+    ) {
         self.ok = ok
         self.need = need
         self.version = version
         self.error = error
+        self.humanHelp = humanHelp
     }
 }
 
 public enum IPCCodec {
-    public static let maxLineBytes = 4096
+    /// Human-help requests carry instruction text and steps, so allow larger lines
+    /// than the original 4 KB hook payload limit.
+    public static let maxLineBytes = 128 * 1024
 
     public static func encodeLine<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder()

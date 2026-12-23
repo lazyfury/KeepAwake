@@ -98,6 +98,42 @@ struct AgentIntegrationServiceTests {
         #expect(response.ok)
         #expect(response.need == "none")
     }
+
+    @Test func humanRequestsRouteToHumanToolHandler() {
+        let stack = TestStack()
+        let humanHandler = RecordingHandler(
+            response: IPCResponse(
+                ok: true,
+                version: AppInfo.version,
+                humanHelp: HumanHelpStatus(id: "h1", state: .pending)
+            )
+        )
+        stack.service.registerHandler(toolID: "human", handler: humanHandler)
+        let request = IPCRequest(
+            op: "human", tool: "human", action: "request",
+            humanRequest: HumanHelpRequest(message: "Please click Continue")
+        )
+        let response = stack.service.handle(request)
+        #expect(response.ok)
+        #expect(response.humanHelp?.id == "h1")
+        #expect(humanHandler.requests == [request])
+
+        // Missing tool defaults to the human tool for `op == "human"`.
+        let poll = IPCRequest(op: "human", action: "status", requestID: "h1")
+        let polled = stack.service.handle(poll)
+        #expect(polled.ok)
+        #expect(humanHandler.requests.count == 2)
+        #expect(humanHandler.requests.last == poll)
+    }
+
+    @Test func humanRequestWithoutHandlerFails() {
+        let stack = TestStack(registerHandler: false)
+        let response = stack.service.handle(IPCRequest(
+            op: "human", action: "request", humanRequest: HumanHelpRequest(message: "hi")
+        ))
+        #expect(!response.ok)
+        #expect(response.error != nil)
+    }
 }
 
 @MainActor

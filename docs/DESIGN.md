@@ -2,7 +2,7 @@
 
 > 版本 0.4（设计稿 + 实现状态）· 目标平台 macOS 14+ · 原生 Swift / SwiftUI + AppKit
 > v2：主应用更名 Agent Helper 并重构为多工具外壳（见 §0）
-> 状态：M0 / M1 / M1.5 / M2 已实现并通过 93 项单元测试 + 真机端到端验证（含 OpenCode v2 插件）；M3 仅完成本地打包与 ad-hoc 签名（未做公证/DMG）。
+> 状态：M0 / M1 / M1.5 / M2 已实现并通过 117 项单元测试 + 真机端到端验证（含 OpenCode v2 插件、Human Help 悬浮引导 + MCP 工具）；M3 仅完成本地打包与 ad-hoc 签名（未做公证/DMG）。
 > 范围：Keep Awake（防止 Mac 空闲睡眠/息屏）+ AI Agent 工作时自动保持唤醒；架构为后续功能留好扩展点，本期不实现。
 > 关联文档：AI Agent Hook 调研与详细设计见 [AGENT-HOOKS.md](./AGENT-HOOKS.md)。
 
@@ -22,6 +22,7 @@
 | `IntegrationKit` | socket 与路由：`ping`/`show` 由外壳处理，`event` 按 `tool`（缺省 `keep-awake`）分发给已注册的 `AgentHookHandling` |
 | `KeepAwakeFeature` | `KeepAwakeTool: HelperTool, AgentHookHandling`、`AwakeController`（去掉安装器/登录项等外壳职责）、`AwakePanelView`、`KeepAwakeMainView`、`KeepAwakeSettingsView` |
 | `AgentsFeature`（新） | `AgentsTool: HelperTool`（id `agents`）、`AgentIntegrationsController`（hooks 安装/状态、Hook 通道健康）、`AgentsPopoverView`、`AgentsMainView`（同时用于设置页） |
+| `HumanFeature`（新） | `HumanHelpTool: HelperTool, AgentHookHandling`（id `human`，处理 `op: human` 的 request/status/cancel）、`HumanHelpController`（队列/超时/历史）、`HumanHelpWindowController`（悬浮引导卡片 + 目标高亮圈）、`HumanHelpViews`、`HumanHelpLayout` |
 | `AgentHelperApp` | 组合根 `AppEnvironment`、`ShellController`（登录项）、`ShellViews`（`PopoverRootView` / `MainWindowRootView` / `SettingsRootView` / `GeneralSettingsView` / `AboutView`）、窗口/状态栏控制器、URL scheme（`agenthelper://` + 旧 `keepawake://`） |
 
 **UI 变化**
@@ -31,15 +32,17 @@
 - **设置窗口**：改为 720×560 侧边栏布局 — 通用（登录启动、隐藏菜单栏图标）/ 保持唤醒 / Agent 集成 / 关于；Keeep Awake 的 AI Agent 开关与 TTL 等设置保留在 Keep Awake 页。
 - **菜单栏**：图标改为 `wrench.and.screwdriver(.fill)`（活跃时填充）；标题取各工具 `menuBarTitle` 第一个非空值（Keep Awake 的倒计时或 `AI` 徽标）；右键菜单新增「打开主窗口」。
 - **窗口定位**：`WindowPlacement.restoreOrCenter` 在内容视图布局/尺寸确定后再居中或恢复并钳制到屏幕可见区域（修复 NSHostingController 尚未布局时居中导致窗口偏出屏幕右缘的问题）。
-- **状态悬浮窗**（`AppCore.FloatingPosition/FloatingWidgetLayout` 纯布局 + `AgentHelperApp.FloatingStatusController`/`FloatingStatusView`）：`NSPanel`（borderless、non-activating、`.floating` level、跨 Space、不抢焦点）在桌面显示**图标瓦片**，无文字。
-  - 瓦片尺寸固定 **48×48pt**（与 Dock 应用图标等大，圆角 11、渐变底、白色 logo、右下角 11pt 状态点）：每个活跃 AI Agent 一个瓦片（`coordinator.leases` 按 agent 聚合：pi=π 橙、codex=`</>` 深灰、opencode=`{}` 青绿、claude-code=`*` 砖橙；绿点=工作中）；手动 Keep Awake 会话追加杯子瓦片（蓝底、绿点）；空闲时为 Agent Helper 扳手瓦片（灰点）；`batteryPaused` / `suppression` 时为 Agent Helper 瓦片（橙点）。多瓦片横向排列（间距 4pt），悬停 tooltip 给出工具/Agent 名称、会话数或剩余时间；点击瓦片选中 Keep Awake 并打开主窗口。
-  - 位置：`left` / `right` → 行贴屏幕左/右缘（12pt 边距），垂直居中（`visibleFrame.midY`）；`dockLeft` / `dockRight` → 行垂直居中于 Dock 预留条（`visibleFrame.minY - screenFrame.minY`），无预留条（Dock 隐藏/侧置）时落在底部角落；`free` → 自由坐标（越界钳制，拖动结束后保存）。面板宽度随瓦片数变化（1 瓦片 48pt、2 瓦片 100pt、3 瓦片 152pt），由 0.4s 定时器检测状态签名变化后重排；`NSApplication.didChangeScreenParametersNotification` 触发重算。Dock 图标区无免权限公开 API（CGWindowList 中 Dock 为全屏层），48pt 瓦片行在 1280pt 屏 ~190pt 空白区内可容纳 1–3 个瓦片。
+- **状态悬浮窗**（`AppCore.FloatingPosition/FloatingWidgetLayout` 纯布局 + `AgentHelperApp.FloatingStatusController`/`FloatingStatusView`）：`NSPanel`（borderless、non-activating、`.floating` level、跨 Space、不抢焦点）在桌面显示 **Dock 风格外容器 + 圆形图标瓦片**，无文字。
+  - 外层为 Dock 风格的磨砂玻璃容器：`RoundedRectangle(cornerRadius: 20)` + `.ultraThinMaterial`、上下高光渐变、亮边描边与内描边；内边距水平/垂直各 8pt，瓦片间距 6pt。面板高度 64pt，宽度 = 瓦片数×48 + (瓦片数−1)×6 + 16（1 瓦片 64pt、2 瓦片 118pt、3 瓦片 172pt）。
+  - 瓦片为 **48×48pt 圆形**（与 Dock 应用图标等大，圆形渐变底 + 左上高光 + 细描边、白色 logo、右下角 11pt 状态点）：每个活跃 AI Agent 一个瓦片（`coordinator.leases` 按 agent 聚合：pi=π 橙、codex=`</>` 深灰、opencode=`{}` 青绿、claude-code=`*` 砖橙；绿点=工作中）；手动 Keep Awake 会话追加杯子瓦片（蓝底、绿点）；空闲时为 Agent Helper 扳手瓦片（灰点）；`batteryPaused` / `suppression` 时为 Agent Helper 瓦片（橙点）。悬停 tooltip 给出工具/Agent 名称、会话数或剩余时间；点击瓦片选中 Keep Awake 并打开主窗口。
+  - 位置：`left` / `right` → 面板贴屏幕左/右缘（12pt 边距），垂直居中（`visibleFrame.midY`）；`dockLeft` / `dockRight` → 面板垂直居中于 Dock 预留条（`visibleFrame.minY - screenFrame.minY`，预留条高度 ≥ 面板高度时居中，否则退回底部角落）；`free` → 自由坐标（越界钳制，拖动结束后保存）。面板尺寸随瓦片数变化（由 0.4s 定时器检测状态签名变化后重排）；`NSApplication.didChangeScreenParametersNotification` 触发重算。Dock 图标区无免权限公开 API（CGWindowList 中 Dock 为全屏层），64pt 高的面板在 1280pt 屏约 190pt 的右侧空白区内仍可容纳 1–3 个瓦片。
   - 吸附：`isMovableByWindowBackground` 拖动，`windowDidMove` + 0.25s 防抖后由 `FloatingWidgetLayout.snapTarget` 判定：底部区域（高 max(84, dock高度+24)）左/右 12% 外 → dockLeft/dockRight；左右边缘 30pt → left/right；否则 free 并保存坐标。切换 snapped→free / free 状态变化时保持当前坐标。
   - 入口：设置 → 状态悬浮窗（显隐/位置 Picker）、菜单栏右键复选「显示状态悬浮窗」、`agenthelper floating show|hide|status|position …`、`agenthelper://floating?show=&position=`。
 - **深链**：`agenthelper://main|settings|floating|icon?show=0/1|hook?...|tool?id=<tool-id>`（`keepawake://` 仍兼容），CLI `agenthelper main|settings|menubar|floating|doctor`。
 - **新增工具方式**：实现 `HelperTool`（需要 hook 事件再实现 `AgentHookHandling`）→ 在 `AppEnvironment` 构造并加入 `ToolRegistry` + `registerHandler`；外壳 UI 自动列出，无需改 shell。
+- **Human Help（“人类 MCP 工具”）**：`agenthelper mcp` 提供 stdio MCP server（JSON-RPC 2.0，仅暴露 `ask_human`）；参数：`message`（必填）、`title`、`steps[]`、`x/y/width/height`（主显示器左上原点、单位点，点或矩形锚点）、`timeout_seconds`（默认 900，3–7200）。MCP handler 在 `AgentHookKit.MCPProtocol`，通过 `HumanHelpClient` 以 `op: human`（`action: request/status/cancel`）走本地 socket；App 侧 `HumanHelpController` 生成 ticket、排队、超时与历史；`HumanHelpWindowController` 用两个不抢焦点的 borderless `NSPanel`（卡片 + 点击穿透高亮圈）定位：卡片优先在目标下方，放不下则上方，最后钳制到 `visibleFrame`；人类点击完成/取消后写回状态与可选备注，CLI/MCP 轮询到终态并返回 JSON。pi 的 MCP 配置由 `agenthelper mcp install --agent pi` 写入 `~/.pi/agent/mcp.json`（`exposure: direct`、`timeout: 1800`），其他 Agent 手动注册 stdio 命令。
 
-**验证**：87 项单测（新增 `KeepAwakeFeatureTests`、旧 hook/扩展迁移、默认值迁移、show 路由等）+ 真机：旧 hooks 重装为 `--tool keep-awake` 新格式、主窗口/设置/Popover 两工具切换截图、`Agent Helper: agent(codex)` 断言出现并在 Stop 后释放、OpenCode reload 加载 `agenthelper.ts`。
+**验证**：117 项单测（新增 `HumanFeatureTests`：请求归一化/排队/超时/取消/IPC 生命周期/布局；`AgentHookKitTests`：MCP 握手、`ask_human` 参数映射与错误、pi MCP 配置合并/卸载/非法 JSON） + 真机端到端验证（含 OpenCode v2 插件；`agenthelper human ask` 拉取 App、目标位置显示引导卡片与高亮圈、超时返回 `timedOut`）。
 
 ---
 

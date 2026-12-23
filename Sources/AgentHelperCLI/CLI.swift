@@ -26,6 +26,10 @@ enum CLI {
             return runMenubar(args)
         case "floating":
             return runFloating(args)
+        case "human":
+            return runHuman(args)
+        case "mcp":
+            return runMCP(args)
         case "doctor":
             return runDoctor()
         case "version", "--version", "-v":
@@ -103,7 +107,7 @@ enum CLI {
         } else {
             isBeginish = true
         }
-        if result.response == nil, result.connectedPath == nil, isBeginish, launchAppIfPossible() {
+        if result.response == nil, result.connectedPath == nil, isBeginish, AppLauncher.launchIfPossible() {
             result = HookClient.send(request, to: candidates, timeoutMs: 250)
         }
 
@@ -114,45 +118,6 @@ enum CLI {
         }
         // Never fail the agent.
         return 0
-    }
-
-    private static func launchAppIfPossible() -> Bool {
-        let cliPath = CLIPaths.currentCLIPath()
-        guard let appURL = CLIPaths.appBundleURL(forCLIPath: cliPath),
-              FileManager.default.fileExists(atPath: appURL.path) else {
-            return false
-        }
-        // Rate limit launches (max one attempt per 10 seconds) so a broken or
-        // missing app can never turn every hook event into a burst of `open` calls.
-        let fm = FileManager.default
-        let supportDir = fm.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/\(SocketPath.appSupportSubdirectory)", isDirectory: true)
-        let stampURL = supportDir.appendingPathComponent(".last-launch")
-        let now = Date()
-        if let attributes = try? fm.attributesOfItem(atPath: stampURL.path),
-           let modified = attributes[.modificationDate] as? Date,
-           now.timeIntervalSince(modified) < 10 {
-            return false
-        }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        // `--background` tells the app not to pop its main window for a
-        // hook-driven auto-launch (the default launch shows the main window).
-        process.arguments = ["-g", appURL.path, "--args", "--background"]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do {
-            try fm.createDirectory(at: supportDir, withIntermediateDirectories: true,
-                                   attributes: [.posixPermissions: 0o700])
-            try? String(now.timeIntervalSince1970).write(to: stampURL, atomically: true, encoding: .utf8)
-            try process.run()
-            process.waitUntilExit()
-            Thread.sleep(forTimeInterval: 0.15)
-            return process.terminationStatus == 0
-        } catch {
-            return false
-        }
     }
 
     // MARK: - hooks
@@ -283,6 +248,12 @@ enum CLI {
             if let detail = status.detail { line += " — \(detail)" }
             print(line)
         }
+        print("mcp:")
+        for status in AgentMCPInstallerRegistry.standard().statuses(cliPath: cliPath, home: home) {
+            var line = "  \(status.agent): \(status.state.rawValue)"
+            if let detail = status.detail { line += " — \(detail)" }
+            print(line)
+        }
         return 0
     }
 
@@ -345,6 +316,206 @@ enum CLI {
         if ["1", "true", "yes"].contains(text) { return true }
         if ["0", "false", "no"].contains(text) { return false }
         return nil
+    }
+
+    // MARK: - human
+
+    private static func runHuman(_ args: [String]) -> Int32 {
+        guard let sub = args.first else {
+            printHumanUsage()
+            return 2
+        }
+        let flags = parseFlags(Array(args.dropFirst()))
+        switch sub {
+        case "ask":
+            guard let message = flags["message"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !message.isEmpty else {
+                FileHandle.standardError.write(Data("human ask: --message is required\n".utf8))
+                printHumanUsage()
+                return 2
+            }
+            var steps: [String] = []
+            if let rawSteps = flags["steps"] {
+                steps = rawSteps
+                    .split(whereSeparator: { $0 == ";" || $0 == "\n" })
+                    .map { String($0) }
+            }
+            var anchor: HumanHelpAnchor?
+            if flags["x"] != nil || flags["y"] != nil {
+                guard let xString = flags["x"], let yString = flags["y"],
+                      let x = Double(xString), let y = Double(yString) else {
+                    FileHandle.standardError.write(Data("human ask: --x and --y must both be numbers\n".utf8))
+                    return 2
+                }
+                let width = flags["width"].flatMap(Double.init)
+                let height = flags["height"].flatMap(Double.init)
+                anchor = HumanHelpAnchor(x: x, y: y, width: width, height: height)
+            }
+            let timeout = flags["timeout"].flatMap(Double.init)
+            let request = HumanHelpRequest(
+                title: flags["title"],
+                message: message,
+                steps: steps,
+                anchor: anchor,
+                timeout: timeout,
+                agent: flags["agent"] ?? "cli"
+            )
+            let result = HumanHelpClient.ask(request, launchIfNeeded: true)
+            return printHumanResult(result)
+
+        case "status":
+            guard let id = flags["id"], !id.isEmpty else {
+                FileHandle.standardError.write(Data("human status: --id is required\n".utf8))
+                return 2
+            }
+            return printHumanResult(HumanHelpClient.status(id: id))
+
+        case "cancel":
+            guard let id = flags["id"], !id.isEmpty else {
+                FileHandle.standardError.write(Data("human cancel: --id is required\n".utf8))
+                return 2
+            }
+            return printHumanResult(HumanHelpClient.cancel(id: id))
+
+        default:
+            printHumanUsage()
+            return 2
+        }
+    }
+
+    private static func printHumanResult(_ result: HumanHelpClient.Result) -> Int32 {
+        if let status = result.status {
+            var payload: [String: Any] = [
+                "id": status.id,
+                "state": status.state.rawValue,
+            ]
+            if let note = status.note, !note.isEmpty {
+                payload["note"] = note
+            }
+            if let data = try? JSONSerialization.data(
+                withJSONObject: payload,
+                options: [.sortedKeys, .withoutEscapingSlashes]
+            ), let text = String(data: data, encoding: .utf8) {
+                print(text)
+            }
+            return 0
+        }
+        let message = result.error ?? "unknown error"
+        FileHandle.standardError.write(Data("human: \(message)\n".utf8))
+        return 1
+    }
+
+    private static func printHumanUsage() {
+        print("""
+        USAGE
+          agenthelper human ask --message <text> [--title <text>] [--steps "a;b"]
+                                [--x <pt> --y <pt> [--width <pt> --height <pt>]]
+                                [--timeout <seconds>] [--agent <name>]
+          agenthelper human status --id <id>
+          agenthelper human cancel --id <id>
+
+        ask submits a request to the running Agent Helper app (launching it in
+        the background if needed), shows a floating guidance card at the target
+        screen position (top-left origin, points on the primary display), and
+        blocks until the human clicks Done or Cancel. Prints JSON:
+          {"id":"…","state":"completed|cancelled|timedOut","note":"…"}
+        """)
+    }
+
+    // MARK: - mcp
+
+    private static func runMCP(_ args: [String]) -> Int32 {
+        guard let sub = args.first else {
+            return MCPServer.run()
+        }
+        switch sub {
+        case "help", "--help", "-h":
+            printMCPUsage()
+            return 0
+        case "status", "install", "uninstall":
+            break
+        default:
+            printMCPUsage()
+            return 2
+        }
+
+        let flags = parseFlags(Array(args.dropFirst()))
+        let registry = AgentMCPInstallerRegistry.standard()
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let cliPath = CLIPaths.currentCLIPath()
+
+        if sub == "status" {
+            let statuses = registry.statuses(cliPath: cliPath, home: home)
+            if flags["json"] != nil {
+                let payload: [[String: Any]] = statuses.map { status in
+                    var item: [String: Any] = [
+                        "agent": status.agent,
+                        "displayName": status.displayName,
+                        "state": status.state.rawValue,
+                        "needsAttention": status.needsAttention,
+                    ]
+                    if let detail = status.detail { item["detail"] = detail }
+                    return item
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
+                   let text = String(data: data, encoding: .utf8) {
+                    print(text)
+                }
+            } else {
+                for status in statuses {
+                    var line = "\(status.agent): \(status.state.rawValue)"
+                    if let detail = status.detail { line += " — \(detail)" }
+                    print(line)
+                }
+            }
+            return 0
+        }
+
+        let targets: [any AgentMCPInstaller]
+        if flags["all"] != nil {
+            targets = registry.installers
+        } else if let agent = flags["agent"], let installer = registry.installer(for: agent) {
+            targets = [installer]
+        } else {
+            FileHandle.standardError.write(Data("Specify --agent pi or --all.\n".utf8))
+            return 2
+        }
+        var failures = 0
+        for installer in targets {
+            let status = installer.status(cliPath: cliPath, home: home)
+            if status.state == .detectedAbsent {
+                print("\(installer.agent): skipped (not detected)")
+                continue
+            }
+            do {
+                if sub == "install" {
+                    try installer.install(cliPath: cliPath, home: home)
+                    print("\(installer.agent): installed")
+                    print("  Reload the agent (for pi: /reload or restart) to load the ask_human tool.")
+                } else {
+                    try installer.uninstall(home: home)
+                    print("\(installer.agent): uninstalled")
+                }
+            } catch {
+                failures += 1
+                FileHandle.standardError.write(Data("\(installer.agent): failed — \(error.localizedDescription)\n".utf8))
+            }
+        }
+        return failures == 0 ? 0 : 1
+    }
+
+    private static func printMCPUsage() {
+        print("""
+        USAGE
+          agenthelper mcp                          run the ask_human MCP server on stdio
+          agenthelper mcp status [--json]          show registered MCP configs
+          agenthelper mcp install   --agent pi | --all
+          agenthelper mcp uninstall --agent pi | --all
+
+        `install` writes the agenthelper stdio MCP server into pi's
+        ~/.pi/agent/mcp.json (exposure: direct, timeout: 1800). Other agents:
+        add {"command":"<path>/agenthelper","args":["mcp"]} to their MCP config.
+        """)
     }
 
     // MARK: - floating
@@ -494,6 +665,12 @@ enum CLI {
           agenthelper menubar show|hide|status  show/hide the menu bar icon (or print its state)
           agenthelper floating show|hide|status  show/hide the floating status panel (or print its state)
           agenthelper floating position <left|right|dockLeft|dockRight|free>
+          agenthelper human ask --message <text> [--title <text>] [--steps "a;b"]
+                                [--x <pt> --y <pt> [--width <pt> --height <pt>]]
+                                [--timeout <seconds>] [--agent <name>]
+          agenthelper human status --id <id> | cancel --id <id>
+          agenthelper mcp                       run the ask_human MCP server on stdio
+          agenthelper mcp status|install|uninstall [--agent pi|--all] [--json]
           agenthelper doctor
           agenthelper version
 

@@ -16,6 +16,7 @@ let package = Package(
         .target(name: "PowerKit", dependencies: ["AppCore", "AgentHookKit"]),
         .target(name: "IntegrationKit", dependencies: ["AppCore", "AgentHookKit"]),
         .target(name: "KeepAwakeFeature", dependencies: ["AppCore", "ToolKit", "AgentHookKit", "PowerKit"]),
+        .target(name: "HumanFeature", dependencies: ["AppCore", "ToolKit", "AgentHookKit"]),
         .target(name: "AgentsFeature", dependencies: ["AppCore", "ToolKit", "AgentHookKit", "IntegrationKit"]),
         .executableTarget(
             name: "agenthelper",
@@ -24,7 +25,7 @@ let package = Package(
         ),
         .executableTarget(name: "AgentHelperApp", dependencies: [
             "AppCore", "ToolKit", "PowerKit", "AgentHookKit", "IntegrationKit",
-            "KeepAwakeFeature", "AgentsFeature",
+            "KeepAwakeFeature", "HumanFeature", "AgentsFeature",
         ]),
         .executableTarget(
             name: "DockUIPrototype",
@@ -34,5 +35,6 @@ let package = Package(
         .testTarget(name: "AgentHookKitTests", dependencies: ["AgentHookKit"]),
         .testTarget(name: "IntegrationKitTests", dependencies: ["IntegrationKit", "AppCore", "AgentHookKit"]),
         .testTarget(name: "KeepAwakeFeatureTests", dependencies: ["KeepAwakeFeature", "AppCore", "AgentHookKit"]),
+        .testTarget(name: "HumanFeatureTests", dependencies: ["HumanFeature", "AppCore", "AgentHookKit"]),
     ]
 )

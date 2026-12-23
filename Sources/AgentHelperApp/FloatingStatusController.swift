@@ -290,9 +290,8 @@ final class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// SwiftUI content of the floating status panel: a compact row of app-icon-sized
-/// tiles, each showing the agent/tool logo and a status dot (green = working,
-/// gray = idle, orange = paused). No text labels.
+/// SwiftUI content of the floating status panel: circular app-icon-sized tiles
+/// arranged inside a Dock-style translucent, rounded container.
 struct FloatingStatusView: View {
     let environment: AppEnvironment
 
@@ -302,11 +301,16 @@ struct FloatingStatusView: View {
             settings: environment.settings,
             now: environment.awakeController.now
         )
+        let size = FloatingWidgetLayout.panelSize(for: .free, tileCount: tiles.count)
         HStack(spacing: FloatingWidgetLayout.tileSpacing) {
             ForEach(tiles) { tile in
                 tileView(tile)
             }
         }
+        .padding(.horizontal, FloatingWidgetLayout.containerPaddingX)
+        .padding(.vertical, FloatingWidgetLayout.containerPaddingY)
+        .frame(width: size.width, height: size.height)
+        .background(FloatingDockShelfBackground())
     }
 
     private func tileView(_ tile: FloatingTile) -> some View {
@@ -315,25 +319,37 @@ struct FloatingStatusView: View {
             NSApp.sendAction(#selector(AppDelegate.showMainWindowFromMenu(_:)), to: nil, from: nil)
         } label: {
             ZStack(alignment: .bottomTrailing) {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                Circle()
                     .fill(tileBackground(tile.kind))
                     .frame(width: FloatingWidgetLayout.tileSize, height: FloatingWidgetLayout.tileSize)
+                    .overlay(
+                        Circle().fill(
+                            RadialGradient(
+                                colors: [Color.white.opacity(0.30), Color.clear],
+                                center: UnitPoint(x: 0.28, y: 0.2),
+                                startRadius: 1,
+                                endRadius: FloatingWidgetLayout.tileSize * 0.62
+                            )
+                        )
+                    )
                     .overlay {
                         logo(tile.kind)
                     }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(Color.white.opacity(0.18), lineWidth: 0.5)
-                    }
+                    .overlay(
+                        Circle().strokeBorder(Color.white.opacity(0.34), lineWidth: 0.9)
+                    )
+                    .overlay(
+                        Circle().strokeBorder(Color.black.opacity(0.28), lineWidth: 1).padding(0.5)
+                    )
                 Circle()
                     .fill(statusDotColor(tile.kind))
                     .frame(width: 11, height: 11)
                     .overlay(Circle().stroke(Color.black.opacity(0.35), lineWidth: 1))
                     .shadow(color: statusDotColor(tile.kind).opacity(0.7), radius: 2)
-                    .padding(3)
+                    .padding(2)
             }
             .frame(width: FloatingWidgetLayout.tileSize, height: FloatingWidgetLayout.tileSize)
-            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(tile.tooltip)
@@ -408,5 +424,48 @@ struct FloatingStatusView: View {
         case .pausedBattery, .pausedSession:
             return Color(red: 1.0, green: 0.62, blue: 0.04)
         }
+    }
+}
+
+/// Dock-like translucent shelf behind the circular status tiles: blurry glass,
+/// glossy top highlight and rim border.
+struct FloatingDockShelfBackground: View {
+    var body: some View {
+        let corner = FloatingWidgetLayout.containerCornerRadius
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        shape
+            .fill(.ultraThinMaterial)
+            .overlay(
+                shape.fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.26),
+                            Color.white.opacity(0.03),
+                            Color.black.opacity(0.20),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            )
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.62),
+                            Color.white.opacity(0.14),
+                            Color.black.opacity(0.30),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: max(6, corner - 2), style: .continuous)
+                    .strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5)
+                    .padding(2)
+            )
     }
 }

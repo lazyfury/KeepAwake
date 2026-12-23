@@ -21,19 +21,26 @@ public enum FloatingPosition: String, Codable, Sendable, CaseIterable {
 }
 
 /// Pure layout math for the floating status panel (Cocoa screen coordinates:
-/// origin bottom-left, y grows upward). The panel is a compact row of
-/// app-icon-sized tiles (one tile per active agent / manual session, or a
-/// single idle tile), with no text labels.
+/// origin bottom-left, y grows upward). The panel is a Dock-style shelf holding
+/// a compact row of circular, app-icon-sized tiles (one tile per active agent /
+/// manual session, or a single idle tile), with no text labels.
 public enum FloatingWidgetLayout {
     /// One tile is exactly the size of a macOS Dock app icon (48pt).
     public static let tileSize: CGFloat = 48
-    public static let tileSpacing: CGFloat = 4
+    public static let tileSpacing: CGFloat = 6
+    /// Padding between the circular tiles and the Dock-style outer container.
+    public static let containerPaddingX: CGFloat = 8
+    public static let containerPaddingY: CGFloat = 8
+    public static let containerCornerRadius: CGFloat = 20
     public static let screenMargin: CGFloat = 12
 
     public static func panelSize(for position: FloatingPosition, tileCount: Int) -> CGSize {
         let count = max(1, tileCount)
-        let width = CGFloat(count) * tileSize + CGFloat(count - 1) * tileSpacing
-        return CGSize(width: width, height: tileSize)
+        let width = CGFloat(count) * tileSize
+            + CGFloat(count - 1) * tileSpacing
+            + containerPaddingX * 2
+        let height = tileSize + containerPaddingY * 2
+        return CGSize(width: width, height: height)
     }
 
     /// Bottom-left origin for a snapped (or free) position.
@@ -62,7 +69,7 @@ public enum FloatingWidgetLayout {
             // Dock / Dock on a side) fall back to the bottom corners.
             let dockHeight = max(0, visibleFrame.minY - screenFrame.minY)
             let y: CGFloat
-            if dockHeight >= panelSize.height + 4 {
+            if dockHeight >= panelSize.height {
                 y = screenFrame.minY + (dockHeight - panelSize.height) / 2
             } else {
                 y = screenFrame.minY + screenMargin
