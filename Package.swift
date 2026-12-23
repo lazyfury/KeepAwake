@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .executable(name: "AgentHelperApp", targets: ["AgentHelperApp"]),
         .executable(name: "agenthelper", targets: ["agenthelper"]),
+        .executable(name: "dockui", targets: ["DockUIPrototype"]),
     ],
     targets: [
         .target(name: "AppCore"),
@@ -25,6 +26,10 @@ let package = Package(
             "AppCore", "ToolKit", "PowerKit", "AgentHookKit", "IntegrationKit",
             "KeepAwakeFeature", "AgentsFeature",
         ]),
+        .executableTarget(
+            name: "DockUIPrototype",
+            path: "Sources/DockUIPrototype"
+        ),
         .testTarget(name: "AppCoreTests", dependencies: ["AppCore"]),
         .testTarget(name: "AgentHookKitTests", dependencies: ["AgentHookKit"]),
         .testTarget(name: "IntegrationKitTests", dependencies: ["IntegrationKit", "AppCore", "AgentHookKit"]),
