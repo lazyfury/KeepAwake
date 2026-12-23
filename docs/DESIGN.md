@@ -2,7 +2,7 @@
 
 > 版本 0.4（设计稿 + 实现状态）· 目标平台 macOS 14+ · 原生 Swift / SwiftUI + AppKit
 > v2：主应用更名 Agent Helper 并重构为多工具外壳（见 §0）
-> 状态：M0 / M1 / M1.5 / M2 已实现并通过 87 项单元测试 + 真机端到端验证（含 OpenCode v2 插件）；M3 仅完成本地打包与 ad-hoc 签名（未做公证/DMG）。
+> 状态：M0 / M1 / M1.5 / M2 已实现并通过 93 项单元测试 + 真机端到端验证（含 OpenCode v2 插件）；M3 仅完成本地打包与 ad-hoc 签名（未做公证/DMG）。
 > 范围：Keep Awake（防止 Mac 空闲睡眠/息屏）+ AI Agent 工作时自动保持唤醒；架构为后续功能留好扩展点，本期不实现。
 > 关联文档：AI Agent Hook 调研与详细设计见 [AGENT-HOOKS.md](./AGENT-HOOKS.md)。
 
@@ -31,7 +31,13 @@
 - **设置窗口**：改为 720×560 侧边栏布局 — 通用（登录启动、隐藏菜单栏图标）/ 保持唤醒 / Agent 集成 / 关于；Keeep Awake 的 AI Agent 开关与 TTL 等设置保留在 Keep Awake 页。
 - **菜单栏**：图标改为 `wrench.and.screwdriver(.fill)`（活跃时填充）；标题取各工具 `menuBarTitle` 第一个非空值（Keep Awake 的倒计时或 `AI` 徽标）；右键菜单新增「打开主窗口」。
 - **窗口定位**：`WindowPlacement.restoreOrCenter` 在内容视图布局/尺寸确定后再居中或恢复并钳制到屏幕可见区域（修复 NSHostingController 尚未布局时居中导致窗口偏出屏幕右缘的问题）。
-- **深链**：`agenthelper://main|settings|icon?show=0/1|hook?...|tool?id=<tool-id>`（`keepawake://` 仍兼容），CLI `agenthelper main|settings|menubar|doctor`。
+- **状态悬浮窗**（`AppCore.FloatingPosition/FloatingWidgetLayout` 纯布局 + `AgentHelperApp.FloatingStatusController`/`FloatingStatusView`）：`NSPanel`（borderless、non-activating、`.floating` level、跨 Space、不抢焦点）在桌面显示各工具状态。
+  - 位置：`left` / `right` → 竖向 200pt 宽面板（工具名 + 完整状态），垂直居中（左侧贴屏幕左缘、右侧贴屏幕右缘，12pt 边距）；`dockLeft` / `dockRight` → 横向紧凑条 176×38（图标 + `compactStatus`，如“未保持唤醒”“3/3 已连接”），垂直居中于 Dock 预留条（`visibleFrame.minY - screenFrame.minY`），无预留条（Dock 隐藏/侧置）时落在底部角落；`free` → 自由坐标（0.4s 同步设置，越界自动钳制）。
+  - Dock 空白区：Dock 图标区域无免权限公开 API，Dock 窗口在 CGWindowList 中为全屏层；实测 1280pt 屏 Dock 占约 887pt，左右空白约 190pt，因此紧凑条固定 176pt 以保证不遮挡图标。
+  - 吸附：`isMovableByWindowBackground` 拖动，`windowDidMove` + 0.25s 防抖后由 `FloatingWidgetLayout.snapTarget` 判定：底部区域（高 max(96, dock高度+28)）左/右 12% 外 → dockLeft/dockRight；左右边缘 30pt → left/right；否则 free 并保存坐标。切换 snapped→free 时保留当前坐标。
+  - 实时同步：0.4s 定时器读取设置（显隐/位置/free 坐标）与工具状态（SwiftUI `@Observable`），`NSApplication.didChangeScreenParametersNotification` 触发重算；面板尺寸随工具数量与布局变化。
+  - 入口：设置 → 状态悬浮窗（显隐/位置 Picker）、菜单栏右键复选「显示状态悬浮窗」、`agenthelper floating show|hide|status|position …`、`agenthelper://floating?show=&position=`；点击面板内工具项选中该工具并打开主窗口。
+- **深链**：`agenthelper://main|settings|floating|icon?show=0/1|hook?...|tool?id=<tool-id>`（`keepawake://` 仍兼容），CLI `agenthelper main|settings|menubar|floating|doctor`。
 - **新增工具方式**：实现 `HelperTool`（需要 hook 事件再实现 `AgentHookHandling`）→ 在 `AppEnvironment` 构造并加入 `ToolRegistry` + `registerHandler`；外壳 UI 自动列出，无需改 shell。
 
 **验证**：87 项单测（新增 `KeepAwakeFeatureTests`、旧 hook/扩展迁移、默认值迁移、show 路由等）+ 真机：旧 hooks 重装为 `--tool keep-awake` 新格式、主窗口/设置/Popover 两工具切换截图、`Agent Helper: agent(codex)` 断言出现并在 Stop 后释放、OpenCode reload 加载 `agenthelper.ts`。

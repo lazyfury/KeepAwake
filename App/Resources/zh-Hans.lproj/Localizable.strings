@@ -108,3 +108,13 @@
 "Time left %@" = "剩余 %@";
 "Tools" = "工具";
 "Uninstall" = "卸载";
+"Floating Status" = "状态悬浮窗";
+"Show floating status window" = "显示状态悬浮窗";
+"Position" = "位置";
+"Left edge" = "屏幕左侧";
+"Right edge" = "屏幕右侧";
+"Left of Dock" = "Dock 左侧";
+"Right of Dock" = "Dock 右侧";
+"Free (drag to snap)" = "自由拖动（可吸附）";
+"Shows each tool's current status on the desktop. Drag the window near the left/right screen edges to snap to a side, or near the bottom-left/right corners to sit beside the Dock." = "在桌面上显示各工具的当前状态。把悬浮窗拖到屏幕左/右边缘会吸附到侧边，拖到左下/右下角会停在 Dock 左右两侧的空白处。";
+"%d/%d connected" = "%d/%d 已连接";

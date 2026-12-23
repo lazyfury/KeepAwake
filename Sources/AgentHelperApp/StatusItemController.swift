@@ -88,6 +88,10 @@ final class StatusItemController: NSObject {
         NSApp.terminate(nil)
     }
 
+    @objc private func toggleFloatingWidgetFromMenu() {
+        environment.settings.floatingWidgetEnabled.toggle()
+    }
+
     @objc private func hideMenuBarIconFromMenu() {
         environment.settings.hideMenuBarIcon = true
         updateStatusItem()
@@ -122,6 +126,14 @@ final class StatusItemController: NSObject {
         )
         mainWindow.target = self
         menu.addItem(mainWindow)
+        let floating = NSMenuItem(
+            title: L10n.t("Show floating status window"),
+            action: #selector(toggleFloatingWidgetFromMenu),
+            keyEquivalent: ""
+        )
+        floating.target = self
+        floating.state = environment.settings.floatingWidgetEnabled ? .on : .off
+        menu.addItem(floating)
         menu.addItem(.separator())
         let hide = NSMenuItem(
             title: L10n.t("Hide menu bar icon"),

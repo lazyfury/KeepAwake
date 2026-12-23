@@ -10,6 +10,11 @@ public struct Settings: Equatable, Sendable {
     public var notifyOnAutoStop = true
     public var showCountdownInMenuBar = true
     public var hideMenuBarIcon = false
+    // Floating status panel (shell-level)
+    public var floatingWidgetEnabled = true
+    public var floatingPosition: FloatingPosition = .dockRight
+    public var floatingFreeX: Double = 0
+    public var floatingFreeY: Double = 0
     // Agents
     public var agentsEnabled = true
     public var agentMode: AwakeMode = .screenOn
@@ -35,6 +40,10 @@ public final class SettingsStore {
         public static let notifyOnAutoStop = prefix + "notifyOnAutoStop"
         public static let showCountdownInMenuBar = prefix + "showCountdownInMenuBar"
         public static let hideMenuBarIcon = prefix + "hideMenuBarIcon"
+        public static let floatingWidgetEnabled = prefix + "floatingWidgetEnabled"
+        public static let floatingPosition = prefix + "floatingPosition"
+        public static let floatingFreeX = prefix + "floatingFreeX"
+        public static let floatingFreeY = prefix + "floatingFreeY"
         public static let agentsEnabled = prefix + "agentsEnabled"
         public static let agentMode = prefix + "agentMode"
         public static let agentIdleTTL = prefix + "agentIdleTTL"
@@ -83,6 +92,24 @@ public final class SettingsStore {
         didSet { defaults.set(hideMenuBarIcon, forKey: Keys.hideMenuBarIcon) }
     }
 
+    /// Desktop floating status panel (independent of the menu bar icon).
+    public var floatingWidgetEnabled: Bool {
+        didSet { defaults.set(floatingWidgetEnabled, forKey: Keys.floatingWidgetEnabled) }
+    }
+
+    public var floatingPosition: FloatingPosition {
+        didSet { defaults.set(floatingPosition.rawValue, forKey: Keys.floatingPosition) }
+    }
+
+    /// Origin of the panel in Cocoa screen coordinates, used when `floatingPosition == .free`.
+    public var floatingFreeX: Double {
+        didSet { defaults.set(floatingFreeX, forKey: Keys.floatingFreeX) }
+    }
+
+    public var floatingFreeY: Double {
+        didSet { defaults.set(floatingFreeY, forKey: Keys.floatingFreeY) }
+    }
+
     public var agentsEnabled: Bool {
         didSet { defaults.set(agentsEnabled, forKey: Keys.agentsEnabled) }
     }
@@ -129,6 +156,11 @@ public final class SettingsStore {
         self.notifyOnAutoStop = defaults.object(forKey: Keys.notifyOnAutoStop) as? Bool ?? true
         self.showCountdownInMenuBar = defaults.object(forKey: Keys.showCountdownInMenuBar) as? Bool ?? true
         self.hideMenuBarIcon = defaults.object(forKey: Keys.hideMenuBarIcon) as? Bool ?? false
+        self.floatingWidgetEnabled = defaults.object(forKey: Keys.floatingWidgetEnabled) as? Bool ?? true
+        self.floatingPosition = (defaults.string(forKey: Keys.floatingPosition))
+            .flatMap(FloatingPosition.init(rawValue:)) ?? .dockRight
+        self.floatingFreeX = defaults.object(forKey: Keys.floatingFreeX) as? Double ?? 0
+        self.floatingFreeY = defaults.object(forKey: Keys.floatingFreeY) as? Double ?? 0
 
         self.agentsEnabled = defaults.object(forKey: Keys.agentsEnabled) as? Bool ?? true
         self.agentMode = (defaults.string(forKey: Keys.agentMode))
@@ -148,8 +180,9 @@ public final class SettingsStore {
         let allKeys = [
             Keys.defaultMode, Keys.defaultDuration, Keys.batteryGuardEnabled,
             Keys.batteryGuardThreshold, Keys.notifyOnAutoStop, Keys.showCountdownInMenuBar,
-            Keys.hideMenuBarIcon, Keys.agentsEnabled, Keys.agentMode, Keys.agentIdleTTL,
-            Keys.agentMaxLease, Keys.showAgentBadge, Keys.keepAwakeOnSessionStart,
+            Keys.hideMenuBarIcon, Keys.floatingWidgetEnabled, Keys.floatingPosition,
+            Keys.floatingFreeX, Keys.floatingFreeY, Keys.agentsEnabled, Keys.agentMode,
+            Keys.agentIdleTTL, Keys.agentMaxLease, Keys.showAgentBadge, Keys.keepAwakeOnSessionStart,
         ]
         // Only migrate into an empty new domain; checking a single key (e.g.
         // defaultMode, which is rarely written) would re-run the migration and
@@ -173,6 +206,10 @@ public final class SettingsStore {
         s.notifyOnAutoStop = notifyOnAutoStop
         s.showCountdownInMenuBar = showCountdownInMenuBar
         s.hideMenuBarIcon = hideMenuBarIcon
+        s.floatingWidgetEnabled = floatingWidgetEnabled
+        s.floatingPosition = floatingPosition
+        s.floatingFreeX = floatingFreeX
+        s.floatingFreeY = floatingFreeY
         s.agentsEnabled = agentsEnabled
         s.agentMode = agentMode
         s.agentIdleTTL = agentIdleTTL

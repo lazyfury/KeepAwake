@@ -26,8 +26,9 @@
 
 - 菜单栏常驻（无 Dock 图标）：左键 Popover（带工具切换），右键菜单；可在设置/右键菜单/主窗口里**隐藏菜单栏图标**（App 继续后台运行，用 `agenthelper settings` 或 `agenthelper://settings` 恢复）
 - **主窗口**：双击 App 图标（Dock/Finder/Launchpad）或 `agenthelper main` 打开 — 左侧工具列表（工具名 + 运行状态 + 活跃圆点），右侧工具详情
+- **状态悬浮窗**：桌面常驻小面板实时显示各工具状态 — 吸附屏幕左/右侧（竖向 200pt 宽，显示工具名 + 完整状态），或停在 Dock 左右空白处（横向紧凑条 176×38）；可自由拖动并自动吸附（边缘 30pt / 底部左右区），坐标持久化；点击工具项打开主窗口对应工具。设置 → 状态悬浮窗、菜单栏右键复选、`agenthelper floating …` 控制显隐与位置
 - **单实例**：重复启动不会出现第二个实例/第二个菜单栏图标，会唤起已有实例的主窗口；登录项启动、URL 启动与 hook 自动拉起（`--background`）不会弹出主窗口
-- **设置窗口**：侧边栏布局 — 通用（登录启动、隐藏菜单栏图标）/ 保持唤醒 / Agent 集成 / 关于
+- **设置窗口**：侧边栏布局 — 通用（登录启动、隐藏菜单栏图标）/ 状态悬浮窗（显隐、位置）/ 保持唤醒 / Agent 集成 / 关于
 - **Keep Awake**：屏幕常亮 / 仅后台运行两种模式；无限 / 15m / 30m / 1h / 2h / 自定义时长；倒计时显示在菜单栏；电量保护（默认 20%，接电/回血自动恢复）；自动停止通知
 - **Agent 集成**：Codex CLI / pi / OpenCode v2 已真机验证（Claude Code 适配器已写、本机未安装）；AI Agent 工作时自动保持唤醒，结束/崩溃/等待输入自动释放
 - 中英文（跟随系统）；配置从 KeepAwake ≤ 1.x（`com.suke.keepawake`）自动迁移
@@ -35,7 +36,7 @@
 ## 构建 / 运行 / 测试
 
 ```bash
-# 跑全部单元测试（87 项，Swift Testing）
+# 跑全部单元测试（93 项，Swift Testing）
 ./Scripts/test.sh
 
 # 生成 App 图标（仅需在更换图标时运行）
@@ -102,6 +103,8 @@ agenthelper ping
 agenthelper main                          # 打开主窗口（已运行则唤起已有实例）
 agenthelper settings                      # 打开设置窗口（隐藏图标后的恢复入口）
 agenthelper menubar show|hide|status      # 显示/隐藏菜单栏图标，或查询状态
+agenthelper floating show|hide|status     # 显示/隐藏状态悬浮窗，或查询状态
+agenthelper floating position <left|right|dockLeft|dockRight|free>
 agenthelper doctor
 agenthelper version
 ```
@@ -122,7 +125,7 @@ agenthelper version
 
 ```
 Sources/
-├── AppCore/            领域层：AppInfo、L10n、Keep Awake 模型/AwakeCoordinator/AgentLeaseStore、SettingsStore、协议
+├── AppCore/            领域层：AppInfo、L10n、Keep Awake 模型/AwakeCoordinator/AgentLeaseStore、SettingsStore、FloatingWidget 布局、协议
 ├── ToolKit/            外壳协议：HelperTool、ToolRegistry、ToolSelection、ToolStatusSummary
 ├── PowerKit/           IOPMAssertionDriver、PowerSourceMonitor、LaunchAtLoginService、NotificationService
 ├── AgentHookKit/       IPC/NDJSON、SocketPath、HookClient、ProcessProbe、CLIPaths、AgentHookHandling、Hook 安装器
@@ -131,7 +134,8 @@ Sources/
 ├── AgentsFeature/      AgentsTool、AgentIntegrationsController、AgentsPopoverView、AgentsMainView
 ├── AgentHelperCLI/     可执行目标 agenthelper（main.swift、CLI.swift）
 └── AgentHelperApp/     AppKit 入口、AppDelegate、AppEnvironment（组合根）、ShellController、ShellViews、
-                        StatusItemController、MainWindowController、SettingsWindowController、WindowPlacement
+                        StatusItemController、FloatingStatusController、MainWindowController、
+                        SettingsWindowController、WindowPlacement
 Tests/                  AppCoreTests / AgentHookKitTests / IntegrationKitTests / KeepAwakeFeatureTests（Swift Testing）
 App/                    Info.plist、zh-Hans.lproj/Localizable.strings
 Scripts/                bundle.sh、run.sh、test.sh、make-icon.swift
@@ -147,6 +151,7 @@ docs/                   DESIGN.md、AGENT-HOOKS.md
 - Codex 新 hook 需用户在 TUI 中 Trust；Claude Code 适配器未真机验证；OpenCode 插件依赖 v2.6.7 的 server 事件名（升级 OpenCode 后如事件改名需适配）；通知在 ad-hoc 签名下若未授权会静默丢弃。
 - 登录项启动不弹主窗口依赖 `keyAELaunchedAsLogInItem` Apple Event 标志（标准机制，但未做真实注销登录测试）。
 - 隐藏菜单栏图标后没有托盘入口：恢复请用 `agenthelper menubar show`、`open agenthelper://settings` 或运行 `agenthelper settings`。
+- 状态悬浮窗显示在主屏幕；多显示器/跨屏拖动未独立处理。Dock 图标区域没有免权限的公开 API，Dock 左右位置采用 176pt 紧凑条以适配 1280pt 屏约 190pt 的空白区（Dock 极大或图标尺寸调大时可能贴近图标）。
 - 未做通知点击跳转、全局热键、自动更新、公证/DMG。
 
 ## 开发约定

@@ -34,6 +34,10 @@ public final class AgentsTool: HelperTool {
         )
     }
 
+    public var compactStatus: String {
+        L10n.format("%d/%d connected", controller.installedCount, controller.detectedCount)
+    }
+
     public var popoverSize: CGSize { AgentsPopoverView.contentSize }
 
     public func makePopoverPanel() -> AnyView {
