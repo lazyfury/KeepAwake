@@ -1,0 +1,14 @@
+# Build artifacts
+.build/
+dist/
+.swiftpm/
+*.xcodeproj
+xcuserdata/
+DerivedData/
+
+# macOS
+.DS_Store
+
+# Local state
+*.keepawake-backup
+.env
