@@ -15,7 +15,7 @@ struct AwakeCoordinatorTests {
         #expect(env.coordinator.manual?.remaining(now: env.clock.now) == nil)
         #expect(env.driver.kinds == ["acquire"])
         #expect(env.driver.actions.first?.mode == .screenOn)
-        #expect(env.driver.actions.first?.reason == "KeepAwake: manual")
+        #expect(env.driver.actions.first?.reason == "Agent Helper: manual")
         #expect(env.driver.declaredActivity == 1)
         #expect(env.notifier.requestCount >= 1)
 
@@ -122,7 +122,7 @@ struct AwakeCoordinatorTests {
         #expect(env.coordinator.isActive)
         #expect(env.coordinator.appliedMode == .systemOnly)
         #expect(env.coordinator.leases.count == 1)
-        #expect(env.driver.actions.first?.reason == "KeepAwake: agent(codex)")
+        #expect(env.driver.actions.first?.reason == "Agent Helper: agent(codex)")
 
         env.clock.advance(10)
         env.coordinator.refreshAgentLease(key: "codex:s1", agent: "codex", pid: 123, pidStart: 1)

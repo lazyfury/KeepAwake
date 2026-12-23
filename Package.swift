@@ -2,25 +2,32 @@
 import PackageDescription
 
 let package = Package(
-    name: "KeepAwake",
+    name: "AgentHelper",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "KeepAwakeApp", targets: ["KeepAwakeApp"]),
-        .executable(name: "keepawake", targets: ["HookCLI"]),
+        .executable(name: "AgentHelperApp", targets: ["AgentHelperApp"]),
+        .executable(name: "agenthelper", targets: ["agenthelper"]),
     ],
     targets: [
         .target(name: "AppCore"),
-        .target(name: "PowerKit", dependencies: ["AppCore", "AgentHookKit"]),
+        .target(name: "ToolKit", dependencies: ["AppCore"]),
         .target(name: "AgentHookKit", dependencies: ["AppCore"]),
+        .target(name: "PowerKit", dependencies: ["AppCore", "AgentHookKit"]),
         .target(name: "IntegrationKit", dependencies: ["AppCore", "AgentHookKit"]),
-        .target(name: "FeatureKit", dependencies: ["AppCore"]),
-        .target(name: "KeepAwakeFeature", dependencies: ["AppCore", "FeatureKit", "IntegrationKit", "PowerKit", "AgentHookKit"]),
-        .executableTarget(name: "HookCLI", dependencies: ["AppCore", "AgentHookKit"]),
-        .executableTarget(name: "KeepAwakeApp", dependencies: [
-            "AppCore", "PowerKit", "AgentHookKit", "IntegrationKit", "FeatureKit", "KeepAwakeFeature",
+        .target(name: "KeepAwakeFeature", dependencies: ["AppCore", "ToolKit", "AgentHookKit", "PowerKit"]),
+        .target(name: "AgentsFeature", dependencies: ["AppCore", "ToolKit", "AgentHookKit", "IntegrationKit"]),
+        .executableTarget(
+            name: "agenthelper",
+            dependencies: ["AppCore", "AgentHookKit"],
+            path: "Sources/AgentHelperCLI"
+        ),
+        .executableTarget(name: "AgentHelperApp", dependencies: [
+            "AppCore", "ToolKit", "PowerKit", "AgentHookKit", "IntegrationKit",
+            "KeepAwakeFeature", "AgentsFeature",
         ]),
         .testTarget(name: "AppCoreTests", dependencies: ["AppCore"]),
         .testTarget(name: "AgentHookKitTests", dependencies: ["AgentHookKit"]),
         .testTarget(name: "IntegrationKitTests", dependencies: ["IntegrationKit", "AppCore", "AgentHookKit"]),
+        .testTarget(name: "KeepAwakeFeatureTests", dependencies: ["KeepAwakeFeature", "AppCore", "AgentHookKit"]),
     ]
 )

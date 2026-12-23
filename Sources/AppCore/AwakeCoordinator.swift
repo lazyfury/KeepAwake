@@ -88,7 +88,7 @@ public final class AwakeCoordinator {
             parts.append("agent(" + agentNames.joined(separator: ",") + ")")
         }
         guard let mode else { return nil }
-        return Demand(mode: mode, reason: "KeepAwake: " + parts.joined(separator: "+"))
+        return Demand(mode: mode, reason: "Agent Helper: " + parts.joined(separator: "+"))
     }
 
     // MARK: Reconcile

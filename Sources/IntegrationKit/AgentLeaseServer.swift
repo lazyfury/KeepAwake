@@ -18,7 +18,7 @@ public final class AgentLeaseServer {
         public var errorDescription: String? {
             switch self {
             case .alreadyRunning:
-                return "KeepAwake is already listening on the hook socket."
+                return "Agent Helper is already listening on the hook socket."
             case .socketPathTooLong:
                 return "Socket path is too long."
             case .system(let message):

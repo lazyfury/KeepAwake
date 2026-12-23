@@ -5,6 +5,9 @@ import Foundation
 public struct IPCRequest: Codable, Sendable, Equatable {
     public var v: Int
     public var op: String
+    /// Which tool the event is addressed to (`keep-awake`, …). Older CLIs omit
+    /// it; the router treats a missing tool as `keep-awake`.
+    public var tool: String?
     public var agent: String?
     public var event: String?
     public var session: String?
@@ -15,6 +18,7 @@ public struct IPCRequest: Codable, Sendable, Equatable {
     public init(
         v: Int = 1,
         op: String = "event",
+        tool: String? = nil,
         agent: String? = nil,
         event: String? = nil,
         session: String? = nil,
@@ -24,6 +28,7 @@ public struct IPCRequest: Codable, Sendable, Equatable {
     ) {
         self.v = v
         self.op = op
+        self.tool = tool
         self.agent = agent
         self.event = event
         self.session = session
@@ -70,7 +75,7 @@ public enum IPCCodec {
 
 public enum SocketPath {
     public static let envKey = "KEEPAWAKE_SOCKET"
-    public static let appSupportSubdirectory = "KeepAwake"
+    public static let appSupportSubdirectory = "AgentHelper"
     public static let socketFileName = "ipc.sock"
 
     /// Primary socket location shared by the app and the CLI. Both are
@@ -101,7 +106,8 @@ public enum SocketPath {
         urls.append(defaultSocketURL(homeDirectory: homeDirectory, environment: environment))
         let containers = homeDirectory.appendingPathComponent("Library/Containers", isDirectory: true)
         if let entries = try? FileManager.default.contentsOfDirectory(at: containers, includingPropertiesForKeys: nil) {
-            for entry in entries where entry.lastPathComponent.lowercased().contains("keepawake") {
+            for entry in entries where entry.lastPathComponent.lowercased().contains("agenthelper")
+                || entry.lastPathComponent.lowercased().contains("keepawake") {
                 let sandboxed = entry
                     .appendingPathComponent("Data/Library/Application Support", isDirectory: true)
                     .appendingPathComponent(appSupportSubdirectory, isDirectory: true)

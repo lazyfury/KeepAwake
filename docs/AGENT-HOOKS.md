@@ -1,6 +1,6 @@
 # AI Agent Hook 集成调研与设计
 
-> 关联：[DESIGN.md](./DESIGN.md) · 状态：**已实现**（Codex / pi / OpenCode v2 安装器与端到端链路已真机验证；Claude Code 适配器已写但本机未验证） · 目标：AI Agent 在干活时自动保持唤醒，干完/崩溃/等待输入时自动释放
+> 关联：[DESIGN.md](./DESIGN.md) · 状态：**已实现**（Agent Helper v2 多工具架构；Codex / pi / OpenCode v2 安装器与端到端链路已真机验证；Claude Code 适配器已写但本机未验证） · 目标：AI Agent 在干活时自动保持唤醒，干完/崩溃/等待输入时自动释放
 
 ---
 
@@ -8,7 +8,7 @@
 
 1. **可行，且不需要任何权限**。所有主流 CLI Agent 都提供"生命周期事件触发外部命令/插件"的扩展点；KeepAwake 只要在事件发生时被通知即可，不需要注入进程、不需要 root。
 2. **架构**：各 Agent 的 hook → 一个极薄的 `keepawake hook` CLI → 本地 UNIX socket → App 内 `AgentLeaseServer` → 租约状态并入 `AwakeCoordinator` → 申请/释放 IOKit 断言。
-3. **业务逻辑全部放在 App 里**：hook 只上报"哪个 agent、什么事件、哪个会话、哪个 pid"，事件→动作的映射（开始/续期/结束）由 App 内的 adapter 规则表决定，升级规则不用改用户配置。
+3. **业务逻辑全部放在 App 里**：hook 只上报"哪个工具（`--tool`）、哪个 agent、什么事件、哪个会话、哪个 pid"，`AgentIntegrationService` 按 `tool` 把事件路由到注册的 `AgentHookHandling`（当前为 Keep Awake 工具），映射规则在 App 内的 `AgentEventRules` 中，升级规则不用改用户配置。
 4. **不能假设 hook 成对出现**：必须有兜底——`pid` 存活探测（每秒 tick）+ 空闲 TTL（默认 30 分钟，pid 不可得时生效；pid 存活时按 max(2×TTL, 10 分钟) 的宽松上限）+ 全局硬上限（12h）。`pid` 由 CLI 沿进程祖先链按 agent 可执行名自动识别（Codex 命令不再依赖 `$PPID` 展开）。
 5. **本机支持 Codex CLI 0.179.0、pi 1.11.0、OpenCode v2.6.7**（三者均已核实并真机验证）；Claude Code 未安装，按公开 hooks 规范预留同构适配。
 6. **两个容易踩的坑**：
@@ -41,7 +41,7 @@
       "UserPromptSubmit": [
         { "hooks": [
           { "type": "command",
-            "command": "/bin/sh -c '<绝对路径>/keepawake hook --agent codex --event UserPromptSubmit'",
+            "command": "/bin/sh -c '<绝对路径>/agenthelper hook --tool keep-awake --agent codex --event UserPromptSubmit'",
             "timeout": 3,
             "statusMessage": "KeepAwake" }
         ] }
@@ -68,8 +68,8 @@
   import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
   import { execFile } from "node:child_process";
 
-  const cli = "/Applications/KeepAwake.app/Contents/MacOS/keepawake";
-  const send = (event: string) => execFile(cli, ["hook", "--agent", "pi", "--event", event, "--pid", String(process.pid)], () => {});
+  const cli = "/Applications/AgentHelper.app/Contents/MacOS/agenthelper";
+  const send = (event: string) => execFile(cli, ["hook", "--tool", "keep-awake", "--agent", "pi", "--event", event, "--pid", String(process.pid)], () => {});
 
   export default function (pi: ExtensionAPI) {
     pi.on("agent_start", () => { send("agent_start"); });
@@ -81,7 +81,7 @@
 ### 2.4 OpenCode v2.6.7（已核实并实现）
 
 - v2 是重写版：后台 server + `opencode reload` + 插件目录自动发现 + 事件总线。官方文档：`https://opencode.ai/docs/plugins/`、`/docs/build/plugins`、`/docs/build/plugins/server`。
-- **插件形态（实测）**：单文件 `~/.config/opencode/plugins/keepawake.ts` 会被自动发现并加载（无需改 `opencode.jsonc`、无需 `opencode plugin add`）；`opencode reload` 后生效（日志 `msg="loading plugin" id=…/keepawake.ts`）。
+- **插件形态（实测）**：单文件 `~/.config/opencode/plugins/agenthelper.ts` 会被自动发现并加载（无需改 `opencode.jsonc`、无需 `opencode plugin add`）；`opencode reload` 后生效（日志 `msg="loading plugin" id=…/keepawake.ts`）。
   ```ts
   import { Plugin } from "@opencode/plugin";
   import { execFile } from "node:child_process";
@@ -235,7 +235,7 @@ keepawake ping
 
 Hook 模式行为：
 1. 读 stdin（最多 64KB，不等待超过 50ms；非 TTY 才读）解析 JSON，取 `session_id`（缺省用 `--session`，再缺省用 `pid-<pid>`）。
-2. 连接 socket（路径：`~/Library/Application Support/KeepAwake/ipc.sock`，可用 `KEEPAWAKE_SOCKET` 覆盖，测试用）。
+2. 连接 socket（路径：`~/Library/Application Support/AgentHelper/ipc.sock`，可用 `KEEPAWAKE_SOCKET` 覆盖，测试用）。
 3. 写一行 JSON + `\n`，半关闭写端，等 ack ≤ 300ms；无 ack 也直接退出。
 4. 任何失败：`exit 0`，不写 stdout；仅在 `KEEPAWAKE_DEBUG=1` 时把原因写 stderr / `~/Library/Logs/KeepAwake-hook.log`。
 5. `.begin` 类事件若连接失败（App 未运行）：`open -g -a <app>` 后重试一次（限频）。
@@ -263,12 +263,12 @@ protocol AgentHookAdapter {
 
 | Agent | 写什么 | 备注 |
 |---|---|---|
-| codex ✅ | 合并 `~/.codex/hooks.json`：`UserPromptSubmit`/`PreToolUse`/`PostToolUse`/`Stop`/`SessionEnd`/`Interrupt` 各追加一个 command hook（`/bin/sh -c '<绝对路径>/keepawake hook --agent codex --event <Event>'`，`timeout: 3`）；保留 `SessionStart`（rex）等已有条目；首次安装备份为 `hooks.json.keepawake-backup` | 写后提示："打开一次 Codex，在提示 Hooks need review 时选择 Trust"；不写 `config.toml` 的 `trusted_hash` |
+| codex ✅ | 合并 `~/.codex/hooks.json`：`UserPromptSubmit`/`PreToolUse`/`PostToolUse`/`Stop`/`SessionEnd`/`Interrupt` 各追加一个 command hook（`/bin/sh -c '<绝对路径>/agenthelper hook --tool keep-awake --agent codex --event <Event>'`，`timeout: 3`）；保留 `SessionStart`（rex）等已有条目；首次安装备份为 `hooks.json.keepawake-backup` | 写后提示："打开一次 Codex，在提示 Hooks need review 时选择 Trust"；不写 `config.toml` 的 `trusted_hash` |
 | pi ✅ | 写 `~/.pi/agent/extensions/keepawake.ts`（调用 CLI；`agent_start` / `agent_settled` / `session_shutdown`；`tool_execution_start/end` 刷新；显式传 `--pid process.pid`）；内容含唯一标记与 CLI 绝对路径 | 提示 `/reload` 或重启 pi；卸载删文件 |
 | opencode ✅ | 写 `~/.config/opencode/plugins/keepawake.ts`（`Plugin.define({ id: "keepawake", setup(ctx) })` + `ctx.event.subscribe({ types, signal })`；模块级 `Set` 按 `event.id` 去重；调 CLI 传 `--session <sessionID> --pid <process.pid>`）；卸载删文件 | 提示 `opencode reload` 或重启；安装前检测 `~/.config/opencode` |
 | claude-code ◐ | 合并 `~/.claude/settings.json` 的 `hooks`（`UserPromptSubmit`/`PreToolUse`/`PostToolUse`/`Stop`/`SessionEnd`）；未检测到 `~/.claude` 时显示「本机未检测到」 | 适配器已写、单测覆盖，但本机未安装 Claude Code，未做真机验证 |
 
-App 内「设置 → AI Agent」页：总开关、模式（默认屏幕常亮/仅后台运行）、空闲 TTL、每个 agent 一行（名称 · 状态 · 安装/卸载 · 待信任提示）。安装逻辑同时暴露为 `keepawake hooks install/uninstall/status`，方便脚本化和测试。
+App 内「设置 → AI Agent」页：总开关、模式（默认屏幕常亮/仅后台运行）、空闲 TTL、每个 agent 一行（名称 · 状态 · 安装/卸载 · 待信任提示）。安装逻辑同时暴露为 `agenthelper hooks install/uninstall/status`，方便脚本化和测试。
 
 ### 3.7 与现有功能的关系（对 DESIGN.md 的修改点）
 
@@ -284,11 +284,11 @@ App 内「设置 → AI Agent」页：总开关、模式（默认屏幕常亮/�
 
 ### 3.8 Socket / 沙盒决策（最终实现）
 
-- **已关闭 App Sandbox**（无 entitlements）：原因是 App 与 CLI 需要访问同一个 socket 路径，非沙盒下 `~/Library/Application Support/KeepAwake/ipc.sock` 对两者解析一致；也避免本地监听在沙盒下的限制。自用/Developer ID 分发无影响；上架 App Store 时再评估 `network.server/client` 或改走 URL scheme。
+- **已关闭 App Sandbox**（无 entitlements）：原因是 App 与 CLI 需要访问同一个 socket 路径，非沙盒下 `~/Library/Application Support/AgentHelper/ipc.sock` 对两者解析一致；也避免本地监听在沙盒下的限制。自用/Developer ID 分发无影响；上架 App Store 时再评估 `network.server/client` 或改走 URL scheme。
 - 目录 `0700`、socket `0600`；服务端 accept 后 `getpeereid` 校验 uid == 当前用户；单请求 ≤ 4KB，读超时 200ms；只更新租约，不执行任何来自 socket 的命令。
 - 启动时若 socket 已有存活实例可连接则拒绝启动（`alreadyRunning`），否则清理陈旧 socket 后 bind/listen。
 - **已实现 URL scheme 备选传输**：`keepawake://hook?agent=codex&event=UserPromptSubmit&session=...&pid=...` 由 `AppDelegate.application(_:open:)` 直接交给 `AgentIntegrationService.handle`；`keepawake://settings` 用于打开设置窗口（也用于本地调试）。CLI 在 App 未运行时仍优先尝试 `open -g <app>` 后经 socket 重试。
-- 真机验证：`keepawake ping`、hook 事件 → `pmset -g assertions` 出现 `PreventUserIdleDisplaySleep named "KeepAwake: agent(codex)"`、Stop 后 1s 内消失、`kill -9` 模拟 agent 后 ≤2s 释放（含祖先 PID 自动识别场景）。
+- 真机验证：`agenthelper ping`、hook 事件 → `pmset -g assertions` 出现 `PreventUserIdleDisplaySleep named "KeepAwake: agent(codex)"`、Stop 后 1s 内消失、`kill -9` 模拟 agent 后 ≤2s 释放（含祖先 PID 自动识别场景）。
 
 ### 3.9 新增代码模块（并入 DESIGN.md 目录结构）
 
@@ -375,8 +375,8 @@ Tests/
 4. 空闲 TTL 默认 30 分钟（5–120 可调），硬上限 12h；pid 存活时宽松上限 max(2×TTL, 10 分钟)。
 5. `SessionStart` 默认不保持唤醒；设置中有「Agent 会话一打开就保持唤醒」开关（默认关）。
 
-**本机已完成的安装**（`keepawake hooks install --all`，CLI 绝对路径指向 `dist/KeepAwake.app`）：
+**本机已完成的安装**（`agenthelper hooks install --all`，CLI 绝对路径指向 `dist/KeepAwake.app`）：
 - `~/.codex/hooks.json`：追加 6 个事件 hook，保留 rex 的 `SessionStart`；备份 `hooks.json.keepawake-backup`。**下次启动 Codex 如提示 Hooks need review，请选择 Trust。**
-- `~/.pi/agent/extensions/keepawake.ts`：全局 extension；`/reload` 或重启 pi 生效。
-- `~/.config/opencode/plugins/keepawake.ts`：OpenCode v2 单文件插件，自动发现；`opencode reload` 或重启 OpenCode 生效。
-- 如果移动了 `dist/KeepAwake.app`，请在设置里点一次「重新安装」（或重跑 `keepawake hooks install --all`），因为 hook 里写的是 CLI 绝对路径。
+- `~/.pi/agent/extensions/agenthelper.ts`：全局 extension；`/reload` 或重启 pi 生效。
+- `~/.config/opencode/plugins/agenthelper.ts`：OpenCode v2 单文件插件，自动发现；`opencode reload` 或重启 OpenCode 生效。
+- 如果移动了 `dist/KeepAwake.app`，请在设置里点一次「重新安装」（或重跑 `agenthelper hooks install --all`），因为 hook 里写的是 CLI 绝对路径。

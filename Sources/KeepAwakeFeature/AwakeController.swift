@@ -1,57 +1,35 @@
 import AgentHookKit
 import AppCore
 import Foundation
-import IntegrationKit
 import Observation
 import PowerKit
 
-/// UI-facing observable controller. Owns the 1-second ticker and exposes
-/// high-level actions and display strings to the popover / settings window.
+/// UI-facing observable controller for the Keep Awake tool. Owns the 1-second
+/// ticker and exposes high-level actions and display strings to the tool's
+/// panels (popover, main window detail, settings detail).
 @MainActor
 @Observable
 public final class AwakeController {
     public let coordinator: AwakeCoordinator
     public let settings: SettingsStore
-    public let integration: AgentIntegrationService
-    public let installers: HookInstallerRegistry
-    public let launchAtLogin: LaunchAtLoginService
 
     @ObservationIgnored private let power: PowerSourceReading
-    @ObservationIgnored private let driver: IOPMAssertionDriver
     @ObservationIgnored private let clock: Clock
     @ObservationIgnored private var timer: Timer?
 
     public private(set) var now: Date
     public private(set) var powerSnapshot: PowerSnapshot = .unknown
-    public private(set) var agentStatuses: [AgentHookStatus] = []
-    public private(set) var cliPath: String = CLIPaths.currentCLIPath()
-
-    public var launchAtLoginEnabled = false
-    public var launchAtLoginRequiresApproval = false
-    public var launchAtLoginError: String?
-    /// Transient message for the settings window (install/uninstall results).
-    public var settingsMessage: String?
-    /// Non-fatal runtime message for the popover (e.g. socket unavailable).
-    public var errorMessage: String?
 
     public init(
         coordinator: AwakeCoordinator,
         settings: SettingsStore,
-        integration: AgentIntegrationService,
         power: PowerSourceReading,
-        clock: Clock,
-        driver: IOPMAssertionDriver,
-        launchAtLogin: LaunchAtLoginService,
-        installers: HookInstallerRegistry
+        clock: Clock
     ) {
         self.coordinator = coordinator
         self.settings = settings
-        self.integration = integration
         self.power = power
         self.clock = clock
-        self.driver = driver
-        self.launchAtLogin = launchAtLogin
-        self.installers = installers
         self.now = clock.now
     }
 
@@ -62,12 +40,6 @@ public final class AwakeController {
             self?.powerChanged()
         }
         refreshPower()
-        integration.start()
-        if let serverError = integration.serverError {
-            errorMessage = L10n.format("Hook socket unavailable: %@", serverError)
-        }
-        refreshAgentStatuses()
-        refreshLaunchAtLogin()
 
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -82,9 +54,7 @@ public final class AwakeController {
     public func stop() {
         timer?.invalidate()
         timer = nil
-        integration.stop()
         coordinator.willTerminate()
-        driver.releaseActivityAssertion()
     }
 
     public func tick() {
@@ -206,11 +176,7 @@ public final class AwakeController {
         return ""
     }
 
-    public var popoverError: String? {
-        errorMessage
-    }
-
-    // MARK: Actions — keep awake
+    // MARK: Actions
 
     public func toggleAwake() {
         if coordinator.isActive {
@@ -244,52 +210,5 @@ public final class AwakeController {
         } else {
             settings.defaultMode = mode
         }
-    }
-
-    // MARK: Actions — agent integrations
-
-    public func refreshAgentStatuses() {
-        cliPath = CLIPaths.currentCLIPath()
-        agentStatuses = installers.statuses(cliPath: cliPath)
-    }
-
-    public func install(agent: String) {
-        guard let installer = installers.installer(for: agent) else { return }
-        cliPath = CLIPaths.currentCLIPath()
-        do {
-            try installer.install(cliPath: cliPath)
-            settingsMessage = L10n.format("%@ hooks installed.", installer.displayName)
-        } catch {
-            settingsMessage = error.localizedDescription
-        }
-        refreshAgentStatuses()
-    }
-
-    public func uninstall(agent: String) {
-        guard let installer = installers.installer(for: agent) else { return }
-        do {
-            try installer.uninstall()
-            settingsMessage = L10n.format("%@ hooks removed.", installer.displayName)
-        } catch {
-            settingsMessage = error.localizedDescription
-        }
-        refreshAgentStatuses()
-    }
-
-    // MARK: Actions — launch at login
-
-    public func refreshLaunchAtLogin() {
-        launchAtLoginEnabled = launchAtLogin.isEnabled
-        launchAtLoginRequiresApproval = launchAtLogin.requiresApproval
-    }
-
-    public func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            try launchAtLogin.setEnabled(enabled)
-            launchAtLoginError = nil
-        } catch {
-            launchAtLoginError = L10n.format("Could not update login item: %@", error.localizedDescription)
-        }
-        refreshLaunchAtLogin()
     }
 }

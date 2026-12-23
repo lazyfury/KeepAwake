@@ -1,32 +1,31 @@
-import AppKit
 import AppCore
-import KeepAwakeFeature
+import AppKit
 import SwiftUI
 
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
-    private let controller: AwakeController
+    private let environment: AppEnvironment
     private var window: NSWindow?
 
-    init(controller: AwakeController) {
-        self.controller = controller
+    init(environment: AppEnvironment) {
+        self.environment = environment
         super.init()
     }
 
     func show() {
         if window == nil {
-            let hosting = NSHostingController(rootView: SettingsView(controller: controller))
+            let hosting = NSHostingController(rootView: SettingsRootView(environment: environment))
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 480, height: 640),
+                contentRect: NSRect(origin: .zero, size: ShellLayout.settingsWindowSize),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
             )
-            window.title = L10n.t("KeepAwake Settings")
+            window.title = L10n.t("Agent Helper Settings")
             window.contentViewController = hosting
+            window.setContentSize(ShellLayout.settingsWindowSize)
             window.isReleasedWhenClosed = false
-            window.center()
-            window.setFrameAutosaveName("KeepAwakeSettingsWindow")
+            WindowPlacement.restoreOrCenter(window, autosaveName: "AgentHelperSettingsWindow")
             window.delegate = self
             self.window = window
         }
@@ -35,7 +34,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        controller.refreshAgentStatuses()
-        controller.refreshLaunchAtLogin()
+        environment.agentsController.refresh()
+        environment.shellController.refresh()
     }
 }

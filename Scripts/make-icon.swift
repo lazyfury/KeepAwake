@@ -51,7 +51,9 @@ NSGraphicsContext.restoreGraphicsState()
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = context
 
-if let symbol = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: nil) {
+let symbolNames = ["wrench.and.screwdriver.fill", "hammer.fill", "cup.and.saucer.fill"]
+if let symbolName = symbolNames.first(where: { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }),
+   let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
     let config = NSImage.SymbolConfiguration(pointSize: 420, weight: .semibold)
     if let configured = symbol.withSymbolConfiguration(config) {
         let tinted = NSImage(size: configured.size)

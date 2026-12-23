@@ -1,21 +1,20 @@
 import AppCore
 import AppKit
-import KeepAwakeFeature
 import SwiftUI
 
 @MainActor
 final class MainWindowController: NSObject, NSWindowDelegate {
-    private let controller: AwakeController
+    private let environment: AppEnvironment
     private let onOpenSettings: @MainActor () -> Void
     private let onQuit: @MainActor () -> Void
     private var window: NSWindow?
 
     init(
-        controller: AwakeController,
+        environment: AppEnvironment,
         onOpenSettings: @escaping @MainActor () -> Void,
         onQuit: @escaping @MainActor () -> Void
     ) {
-        self.controller = controller
+        self.environment = environment
         self.onOpenSettings = onOpenSettings
         self.onQuit = onQuit
         super.init()
@@ -23,23 +22,23 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         if window == nil {
-            let root = MainView(
-                controller: controller,
+            let root = MainWindowRootView(
+                environment: environment,
                 onOpenSettings: { [weak self] in self?.onOpenSettings() },
                 onQuit: { [weak self] in self?.onQuit() }
             )
             let hosting = NSHostingController(rootView: root)
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 580, height: 660),
+                contentRect: NSRect(origin: .zero, size: ShellLayout.mainWindowSize),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
             )
-            window.title = "KeepAwake"
+            window.title = AppInfo.appName
             window.contentViewController = hosting
+            window.setContentSize(ShellLayout.mainWindowSize)
             window.isReleasedWhenClosed = false
-            window.center()
-            window.setFrameAutosaveName("KeepAwakeMainWindow")
+            WindowPlacement.restoreOrCenter(window, autosaveName: "AgentHelperMainWindow")
             window.delegate = self
             self.window = window
         }
@@ -48,6 +47,6 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        controller.refreshAgentStatuses()
+        environment.agentsController.refresh()
     }
 }

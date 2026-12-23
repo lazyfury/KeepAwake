@@ -38,7 +38,7 @@ public final class IOPMAssertionDriver: AssertionDriving {
     public func declareUserActivity() {
         var id: IOPMAssertionID = activityAssertionID ?? 0
         let result = IOPMAssertionDeclareUserActivity(
-            "KeepAwake: session start" as CFString,
+            "Agent Helper: session start" as CFString,
             kIOPMUserActiveLocal,
             &id
         )

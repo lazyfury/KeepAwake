@@ -1,8 +1,6 @@
 import AgentHookKit
 import AppCore
 import AppKit
-import FeatureKit
-import KeepAwakeFeature
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -15,11 +13,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let environment = AppEnvironment()
         self.environment = environment
 
-        let settingsWindowController = SettingsWindowController(controller: environment.controller)
+        let settingsWindowController = SettingsWindowController(environment: environment)
         self.settingsWindowController = settingsWindowController
 
         let mainWindowController = MainWindowController(
-            controller: environment.controller,
+            environment: environment,
             onOpenSettings: { [weak settingsWindowController] in settingsWindowController?.show() },
             onQuit: { NSApp.terminate(nil) }
         )
@@ -29,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showMainWindow()
         }
 
-        environment.controller.start()
+        environment.start()
         // Another instance already owns the hook socket: ask it to show its main
         // window, then step aside instead of adding a second menu bar icon.
         if environment.integration.anotherInstanceRunning {
@@ -38,19 +36,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let feature = KeepAwakeAppFeature(
-            controller: environment.controller,
-            onOpenSettings: { [weak self] in
-                self?.statusItemController?.closePopover()
-                self?.settingsWindowController?.show()
-            },
-            onQuit: { NSApp.terminate(nil) }
-        )
-        let registry = FeatureRegistry(features: [feature])
-
         self.statusItemController = StatusItemController(
-            controller: environment.controller,
-            featureRegistry: registry
+            environment: environment,
+            onOpenSettings: { [weak self] in self?.settingsWindowController?.show() },
+            onQuit: { NSApp.terminate(nil) }
         )
 
         if shouldShowMainWindowOnLaunch() {
@@ -61,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Double-clicking the app (Finder / Launchpad / Dock / `open -a`) should
     /// bring up the main window, even when the menu bar icon is hidden. Login
     /// item launches, background hook launches (`--background`) and URL launches
-    /// (`keepawake://…`) must not pop the window.
+    /// (`agenthelper://…`) must not pop the window.
     private func shouldShowMainWindowOnLaunch() -> Bool {
         if CommandLine.arguments.contains("--background") {
             return false
@@ -98,7 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme?.lowercased() == "keepawake" {
+        for url in urls {
+            let scheme = url.scheme?.lowercased() ?? ""
+            guard scheme == "agenthelper" || scheme == "keepawake" else { continue }
             switch url.host?.lowercased() ?? "" {
             case "main":
                 showMainWindow()
@@ -108,13 +99,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 handleHookURL(url)
             case "icon":
                 handleIconURL(url)
+            case "tool":
+                handleToolURL(url)
             default:
                 break
             }
         }
     }
 
-    /// Fallback hook transport via URL scheme: keepawake://hook?agent=codex&event=…&session=…
+    /// Fallback hook transport via URL scheme:
+    /// agenthelper://hook?tool=keep-awake&agent=codex&event=…&session=…
     private func handleHookURL(_ url: URL) {
         guard let environment, let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return
@@ -125,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let request = IPCRequest(
             op: "event",
+            tool: value("tool"),
             agent: value("agent"),
             event: value("event"),
             session: value("session"),
@@ -135,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = environment.integration.handle(request)
     }
 
-    /// keepawake://icon?show=0 hides the status item; show=1 brings it back.
+    /// agenthelper://icon?show=0 hides the status item; show=1 brings it back.
     private func handleIconURL(_ url: URL) {
         guard let environment,
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -147,13 +142,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItemController?.refreshStatusItem()
     }
 
+    /// agenthelper://tool?id=agents selects a tool (shared selection) and shows the main window.
+    private func handleToolURL(_ url: URL) {
+        guard let environment,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let id = components.queryItems?.first(where: { $0.name == "id" })?.value,
+              environment.registry.tool(id: id) != nil else {
+            return
+        }
+        environment.selection.select(id)
+        showMainWindow()
+    }
+
     @objc func showSettingsFromMenu(_ sender: Any?) {
         statusItemController?.closePopover()
         settingsWindowController?.show()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        environment?.controller.stop()
+        environment?.shutdown()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

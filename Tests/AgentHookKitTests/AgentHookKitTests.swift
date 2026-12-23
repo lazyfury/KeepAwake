@@ -62,25 +62,39 @@ struct AgentEventRulesTests {
 
 struct HookCommandTests {
     @Test func commandIsShellWrappedAndQuotesPaths() {
-        let plain = HooksJSONMerger.command(cliPath: "/Applications/KeepAwake.app/Contents/MacOS/keepawake", agent: "codex", event: "Stop")
-        #expect(plain == "/bin/sh -c '/Applications/KeepAwake.app/Contents/MacOS/keepawake hook --agent codex --event Stop'")
-        #expect(plain.contains("keepawake hook"))
+        let plain = HooksJSONMerger.command(
+            cliPath: "/Applications/AgentHelper.app/Contents/MacOS/agenthelper",
+            tool: "keep-awake", agent: "codex", event: "Stop"
+        )
+        #expect(plain == "/bin/sh -c '/Applications/AgentHelper.app/Contents/MacOS/agenthelper hook --tool keep-awake --agent codex --event Stop'")
+        #expect(plain.contains("agenthelper hook --tool keep-awake"))
 
-        let withSpace = HooksJSONMerger.command(cliPath: "/Applications/Keep Awake.app/Contents/MacOS/keepawake", agent: "pi", event: "UserPromptSubmit")
-        #expect(withSpace == "/bin/sh -c '/Applications/Keep Awake.app/Contents/MacOS/keepawake hook --agent pi --event UserPromptSubmit'")
+        let withSpace = HooksJSONMerger.command(
+            cliPath: "/Applications/Agent Helper.app/Contents/MacOS/agenthelper",
+            tool: "keep-awake", agent: "pi", event: "UserPromptSubmit"
+        )
+        #expect(withSpace == "/bin/sh -c '/Applications/Agent Helper.app/Contents/MacOS/agenthelper hook --tool keep-awake --agent pi --event UserPromptSubmit'")
 
-        let withQuote = HooksJSONMerger.command(cliPath: "/tmp/Bob's app/keepawake", agent: "codex", event: "Stop")
+        let withQuote = HooksJSONMerger.command(
+            cliPath: "/tmp/Bob's app/agenthelper", tool: "keep-awake", agent: "codex", event: "Stop"
+        )
         #expect(withQuote.hasPrefix("/bin/sh -c "))
         #expect(!withQuote.contains("'/tmp/Bob's"))
         #expect(withQuote.contains("'\\''"))
     }
 
-    @Test func recognizesOwnCommands() {
-        let ours = HooksJSONMerger.command(cliPath: "/x/keepawake", agent: "codex", event: "Stop")
-        #expect(HooksJSONMerger.isOurCommand(ours, agent: "codex"))
-        #expect(!HooksJSONMerger.isOurCommand(ours, agent: "pi"))
-        #expect(!HooksJSONMerger.isOurCommand("/bin/sh -c 'rex __internal session-start'", agent: "codex"))
-        #expect(!HooksJSONMerger.isOurCommand(nil, agent: "codex"))
+    @Test func recognizesOwnAndLegacyCommands() {
+        let ours = HooksJSONMerger.command(cliPath: "/x/agenthelper", tool: "keep-awake", agent: "codex", event: "Stop")
+        #expect(HooksJSONMerger.isOurCommand(ours, agent: "codex", tool: "keep-awake"))
+        #expect(!HooksJSONMerger.isOurCommand(ours, agent: "pi", tool: "keep-awake"))
+        #expect(!HooksJSONMerger.isOurCommand(ours, agent: "codex", tool: "other-tool"))
+        #expect(!HooksJSONMerger.isOurCommand("/bin/sh -c 'rex __internal session-start'", agent: "codex", tool: "keep-awake"))
+        #expect(!HooksJSONMerger.isOurCommand(nil, agent: "codex", tool: "keep-awake"))
+
+        // Legacy KeepAwake ≤ 1.x command: recognized for keep-awake only.
+        let legacy = "/bin/sh -c '/Applications/KeepAwake.app/Contents/MacOS/keepawake hook --agent codex --event Stop'"
+        #expect(HooksJSONMerger.isOurCommand(legacy, agent: "codex", tool: "keep-awake"))
+        #expect(!HooksJSONMerger.isOurCommand(legacy, agent: "codex", tool: "other-tool"))
     }
 }
 
@@ -102,7 +116,7 @@ struct SocketPathAndCodecTests {
     @Test func socketPathResolution() {
         let home = URL(fileURLWithPath: "/Users/tester")
         let url = SocketPath.defaultSocketURL(homeDirectory: home, environment: [:])
-        #expect(url.path == "/Users/tester/Library/Application Support/KeepAwake/ipc.sock")
+        #expect(url.path == "/Users/tester/Library/Application Support/AgentHelper/ipc.sock")
 
         let override = SocketPath.defaultSocketURL(homeDirectory: home, environment: [SocketPath.envKey: "/tmp/custom.sock"])
         #expect(override.path == "/tmp/custom.sock")
@@ -172,7 +186,7 @@ struct InstallerTests {
         for event in CodexHooksInstaller.events {
             let cmds = commands(in: root, event: event)
             #expect(cmds.count == 1, "event \(event)")
-            #expect(cmds.first?.contains("/fake/keepawake hook --agent codex --event \(event)") == true)
+            #expect(cmds.first?.contains("/fake/keepawake hook --tool keep-awake --agent codex --event \(event)") == true)
         }
 
         // Idempotent reinstall
@@ -247,8 +261,11 @@ struct InstallerTests {
         try installer.install(cliPath: "/fake path/keepawake", home: home)
         let url = installer.extensionURL(home: home)
         let content = try String(contentsOf: url, encoding: .utf8)
-        #expect(content.contains("Managed by KeepAwake"))
+        #expect(content.contains("Managed by Agent Helper"))
         #expect(content.contains("\"/fake path/keepawake\""))
+        #expect(content.contains("const TOOL = \"keep-awake\";"))
+        #expect(content.contains("\"--tool\", TOOL"))
+        #expect(url.lastPathComponent == "agenthelper.ts")
         #expect(content.contains("agent_start"))
         #expect(content.contains("agent_settled"))
         #expect(content.contains("session_shutdown"))
@@ -265,6 +282,13 @@ struct InstallerTests {
         try installer.uninstall(home: home)
         #expect(!FileManager.default.fileExists(atPath: url.path))
         #expect(installer.status(cliPath: "/other/keepawake", home: home).state == .notInstalled)
+
+        // Installing removes the legacy KeepAwake ≤ 1.x extension file.
+        let legacy = installer.extensionsDirectory(home: home).appendingPathComponent("keepawake.ts")
+        try "// old".write(to: legacy, atomically: true, encoding: .utf8)
+        try installer.install(cliPath: "/other/keepawake", home: home)
+        #expect(!FileManager.default.fileExists(atPath: legacy.path))
+        #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
     @Test func piDetectedAbsent() throws {
@@ -332,12 +356,14 @@ struct InstallerTests {
 
         try openCode.install(cliPath: "/fake path/keepawake", home: home)
         let url = openCode.pluginURL(home: home)
-        #expect(url.path.hasSuffix("/.config/opencode/plugins/keepawake.ts"))
+        #expect(url.path.hasSuffix("/.config/opencode/plugins/agenthelper.ts"))
         let content = try String(contentsOf: url, encoding: .utf8)
-        #expect(content.contains("Managed by KeepAwake"))
+        #expect(content.contains("Managed by Agent Helper"))
         #expect(content.contains("import { Plugin } from \"@opencode/plugin\";"))
         #expect(content.contains("const CLI = \"/fake path/keepawake\";"))
-        #expect(content.contains("id: \"keepawake\""))
+        #expect(content.contains("const TOOL = \"keep-awake\";"))
+        #expect(content.contains("\"--tool\", TOOL"))
+        #expect(content.contains("id: \"agenthelper\""))
         #expect(content.contains("ctx.event.subscribe"))
         #expect(content.contains("session.execution.started"))
         #expect(content.contains("session.execution.succeeded"))
@@ -359,6 +385,13 @@ struct InstallerTests {
         try openCode.uninstall(home: home)
         #expect(!FileManager.default.fileExists(atPath: url.path))
         #expect(openCode.status(cliPath: "/other/keepawake", home: home).state == .notInstalled)
+
+        // Installing removes the legacy KeepAwake ≤ 1.x plugin file.
+        let legacy = openCode.pluginsDirectory(home: home).appendingPathComponent("keepawake.ts")
+        try "// old".write(to: legacy, atomically: true, encoding: .utf8)
+        try openCode.install(cliPath: "/other/keepawake", home: home)
+        #expect(!FileManager.default.fileExists(atPath: legacy.path))
+        #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
     @Test func registryStandardOrderAndLookup() {
@@ -553,5 +586,53 @@ struct HookInstallerReviewTests {
         let attrs = try FileManager.default.attributesOfItem(atPath: backup)
         let perms = try #require(attrs[.posixPermissions] as? NSNumber)
         #expect(perms.intValue == 0o600)
+    }
+}
+
+
+struct LegacyHookMigrationTests {
+    private func makeHome() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("AgentHelperMigration-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @Test func codexReplacesLegacyKeepAwakeHooks() throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let codexDir = home.appendingPathComponent(".codex")
+        try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+        let hooksURL = codexDir.appendingPathComponent("hooks.json")
+        let legacy: [String: Any] = [
+            "hooks": [
+                "UserPromptSubmit": [[
+                    "hooks": [[
+                        "type": "command",
+                        "command": "/bin/sh -c '/old/KeepAwake.app/Contents/MacOS/keepawake hook --agent codex --event UserPromptSubmit'",
+                        "timeout": 3,
+                    ]],
+                ]],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: legacy, options: [.prettyPrinted]).write(to: hooksURL)
+
+        let installer = CodexHooksInstaller()
+        try installer.install(cliPath: "/new/AgentHelper.app/Contents/MacOS/agenthelper", home: home)
+
+        let root = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: hooksURL)) as? [String: Any])
+        let hooks = try #require(root["hooks"] as? [String: Any])
+        let groups = try #require(hooks["UserPromptSubmit"] as? [[String: Any]])
+        let cmds = groups.flatMap { group in
+            (group["hooks"] as? [[String: Any]] ?? []).compactMap { $0["command"] as? String }
+        }
+        #expect(cmds.count == 1)
+        #expect(cmds[0].contains("/new/AgentHelper.app/Contents/MacOS/agenthelper hook --tool keep-awake --agent codex --event UserPromptSubmit"))
+        #expect(!cmds[0].contains("/old/KeepAwake.app"))
+        #expect(installer.status(cliPath: "/new/AgentHelper.app/Contents/MacOS/agenthelper", home: home).state == .installed)
+
+        // A different CLI path is reported as stale.
+        let stale = installer.status(cliPath: "/elsewhere/agenthelper", home: home)
+        #expect(stale.state == .notInstalled)
+        #expect(stale.detail != nil)
     }
 }

@@ -19,15 +19,15 @@ enum CLI {
         case "ping":
             return runPing()
         case "main", "show":
-            return openURL("keepawake://main")
+            return openURL("agenthelper://main")
         case "settings":
-            return openURL("keepawake://settings")
+            return openURL("agenthelper://settings")
         case "menubar":
             return runMenubar(args)
         case "doctor":
             return runDoctor()
         case "version", "--version", "-v":
-            print("keepawake \(AppInfo.version)")
+            print("agenthelper \(AppInfo.version) (Agent Helper)")
             return 0
         case "help", "--help", "-h":
             printUsage()
@@ -48,6 +48,7 @@ enum CLI {
             return 0
         }
         let agent = AgentEventRules.normalizeAgent(rawAgent)
+        let tool = (flags["tool"].flatMap { $0.isEmpty ? nil : $0 }) ?? CLIPaths.keepAwakeToolID
 
         var session = flags["session"]
         if session == nil || session?.isEmpty == true {
@@ -78,6 +79,7 @@ enum CLI {
 
         let request = IPCRequest(
             op: "event",
+            tool: tool,
             agent: agent,
             event: event,
             session: session,
@@ -90,16 +92,23 @@ enum CLI {
         var result = HookClient.send(request, to: candidates, timeoutMs: 250)
 
         // If the app is not running, try to launch it for begin-ish events only.
-        let kind = AgentEventRules.kind(agent: agent, event: event)
-        let isBeginish = kind == .begin || event == "SessionStart"
+        // Other tools cannot be classified here yet, so any of their events may
+        // trigger a (rate-limited) background launch.
+        let isBeginish: Bool
+        if tool == CLIPaths.keepAwakeToolID {
+            let kind = AgentEventRules.kind(agent: agent, event: event)
+            isBeginish = kind == .begin || event == "SessionStart"
+        } else {
+            isBeginish = true
+        }
         if result.response == nil, result.connectedPath == nil, isBeginish, launchAppIfPossible() {
             result = HookClient.send(request, to: candidates, timeoutMs: 250)
         }
 
         if let response = result.response {
-            debugLog("hook: \(agent) \(event) session=\(session ?? "-") pid=\(pid.map(String.init) ?? "-") need=\(response.need ?? "-")")
+            debugLog("hook: tool=\(tool) \(agent) \(event) session=\(session ?? "-") pid=\(pid.map(String.init) ?? "-") need=\(response.need ?? "-")")
         } else {
-            debugLog("hook: \(agent) \(event) not delivered (\(result.error ?? "unknown"))")
+            debugLog("hook: tool=\(tool) \(agent) \(event) not delivered (\(result.error ?? "unknown"))")
         }
         // Never fail the agent.
         return 0
@@ -115,7 +124,7 @@ enum CLI {
         // missing app can never turn every hook event into a burst of `open` calls.
         let fm = FileManager.default
         let supportDir = fm.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/KeepAwake", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/\(SocketPath.appSupportSubdirectory)", isDirectory: true)
         let stampURL = supportDir.appendingPathComponent(".last-launch")
         let now = Date()
         if let attributes = try? fm.attributesOfItem(atPath: stampURL.path),
@@ -246,7 +255,7 @@ enum CLI {
             }
             return response.ok ? 0 : 1
         }
-        FileHandle.standardError.write(Data("KeepAwake app is not reachable: \(result.error ?? "unknown")\n".utf8))
+        FileHandle.standardError.write(Data("Agent Helper app is not reachable: \(result.error ?? "unknown")\n".utf8))
         return 1
     }
 
@@ -254,7 +263,7 @@ enum CLI {
         let registry = HookInstallerRegistry.standard()
         let home = FileManager.default.homeDirectoryForCurrentUser
         let cliPath = CLIPaths.currentCLIPath()
-        print("keepawake \(AppInfo.version)")
+        print("agenthelper \(AppInfo.version) (Agent Helper)")
         print("cli: \(cliPath)")
         print("socket candidates:")
         for url in SocketPath.candidateSocketURLs() {
@@ -296,15 +305,15 @@ enum CLI {
         let action = (args.first ?? "status").lowercased()
         switch action {
         case "show", "on":
-            return openURL("keepawake://icon?show=1")
+            return openURL("agenthelper://icon?show=1")
         case "hide", "off":
-            return openURL("keepawake://icon?show=0")
+            return openURL("agenthelper://icon?show=0")
         case "status":
             let hidden = readBoolDefault(key: SettingsStore.Keys.hideMenuBarIcon) ?? false
             print(hidden ? "hidden" : "visible")
             return 0
         default:
-            FileHandle.standardError.write(Data("Usage: keepawake menubar show|hide|status\n".utf8))
+            FileHandle.standardError.write(Data("Usage: agenthelper menubar show|hide|status\n".utf8))
             return 2
         }
     }
@@ -408,7 +417,7 @@ enum CLI {
         let fm = FileManager.default
         let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("KeepAwake-hook.log")
+        let url = dir.appendingPathComponent("AgentHelper-hook.log")
         let formatter = ISO8601DateFormatter()
         let line = "\(formatter.string(from: Date())) \(message)\n"
         guard let data = line.data(using: .utf8) else { return }
@@ -423,32 +432,32 @@ enum CLI {
 
     private static func printUsage() {
         print("""
-        keepawake — CLI and hook helper for KeepAwake
+        agenthelper — CLI and hook helper for Agent Helper
 
         USAGE
-          keepawake hook --agent <name> --event <Event> [--pid <pid>] [--session <id>]
-          keepawake hooks status [--json]
-          keepawake hooks install --agent <name> | --all
-          keepawake hooks uninstall --agent <name> | --all
-          keepawake ping
-          keepawake main                        open the main window
-          keepawake settings                    open the Settings window
-          keepawake menubar show|hide|status   show/hide the menu bar icon (or print its state)
-          keepawake doctor
-          keepawake version
+          agenthelper hook [--tool <id>] --agent <name> --event <Event> [--pid <pid>] [--session <id>]
+          agenthelper hooks status [--json]
+          agenthelper hooks install --agent <name> | --all
+          agenthelper hooks uninstall --agent <name> | --all
+          agenthelper ping
+          agenthelper main                      open the main window
+          agenthelper settings                  open the Settings window
+          agenthelper menubar show|hide|status  show/hide the menu bar icon (or print its state)
+          agenthelper doctor
+          agenthelper version
 
         The hook command reads the agent's JSON payload from stdin (when present),
-        sends a single line over the KeepAwake socket and always exits 0 so it can
-        never disturb the calling agent.
+        sends a single line over the Agent Helper socket and always exits 0 so it
+        can never disturb the calling agent. --tool defaults to "keep-awake".
         """)
     }
 
     private static func printHooksUsage() {
         print("""
         USAGE
-          keepawake hooks status [--json]
-          keepawake hooks install --agent <name> | --all
-          keepawake hooks uninstall --agent <name> | --all
+          agenthelper hooks status [--json]
+          agenthelper hooks install --agent <name> | --all
+          agenthelper hooks uninstall --agent <name> | --all
 
         Agents: codex, pi, claude-code, opencode
         """)

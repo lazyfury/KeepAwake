@@ -67,6 +67,34 @@ struct SettingsStoreTests {
         #expect(second.snapshot.agentIdleTTL == 900)
     }
 
+    @Test func legacyDefaultsAreMigratedOnce() {
+        let legacyName = "AgentHelperLegacy-\(UUID().uuidString)"
+        let newName = "AgentHelperNew-\(UUID().uuidString)"
+        let legacy = UserDefaults(suiteName: legacyName)!
+        let fresh = UserDefaults(suiteName: newName)!
+        defer {
+            legacy.removePersistentDomain(forName: legacyName)
+            fresh.removePersistentDomain(forName: newName)
+        }
+        legacy.set(AwakeMode.systemOnly.rawValue, forKey: SettingsStore.Keys.defaultMode)
+        legacy.set(1800, forKey: SettingsStore.Keys.defaultDuration)
+        legacy.set(true, forKey: SettingsStore.Keys.batteryGuardEnabled)
+        legacy.set(true, forKey: SettingsStore.Keys.hideMenuBarIcon)
+
+        SettingsStore.migrateLegacyDefaultsIfNeeded(to: fresh, from: legacyName)
+        let migrated = SettingsStore(defaults: fresh)
+        #expect(migrated.defaultMode == .systemOnly)
+        #expect(migrated.defaultDuration == .minutes(30))
+        #expect(migrated.batteryGuardEnabled == true)
+        #expect(migrated.hideMenuBarIcon == true)
+
+        // Existing values in the new domain are never overwritten.
+        migrated.defaultMode = .screenOn
+        legacy.set(AwakeMode.systemOnly.rawValue, forKey: SettingsStore.Keys.defaultMode)
+        SettingsStore.migrateLegacyDefaultsIfNeeded(to: fresh, from: legacyName)
+        #expect(SettingsStore(defaults: fresh).defaultMode == .screenOn)
+    }
+
     @Test func invalidRawValuesFallBackToDefaults() {
         let (defaults, name) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: name) }

@@ -2,9 +2,11 @@ import AppCore
 import Foundation
 
 public enum CLIPaths {
-    public static let cliName = "keepawake"
-    public static let appName = "KeepAwake.app"
-    public static let marker = "keepawake hook"
+    public static let cliName = "agenthelper"
+    public static let appName = "AgentHelper.app"
+    public static let marker = "agenthelper hook"
+    /// Tool id used by Keep Awake hooks (kept for legacy command detection).
+    public static let keepAwakeToolID = "keep-awake"
 
     /// Absolute path of the `keepawake` CLI to embed in hook configuration.
     public static func currentCLIPath() -> String {

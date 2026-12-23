@@ -1,44 +1,28 @@
 import AppCore
-import AgentHookKit
 import SwiftUI
 
+/// Popover body for the Keep Awake tool. The shell renders the app header and
+/// tool switcher above it, so this view is a fixed-size panel without chrome.
 public struct AwakePanelView: View {
-    /// Fixed content size: NSPopover must know the final size before showing,
-    /// otherwise it anchors to the menu bar and then shrinks downward.
-    public static let contentSize = CGSize(width: 320, height: 240)
+    /// Fixed size: NSPopover must know the final size before showing.
+    public static let contentSize = CGSize(width: 320, height: 212)
 
     private let controller: AwakeController
-    private let onOpenSettings: () -> Void
-    private let onQuit: () -> Void
 
     @State private var showingCustomDuration = false
     @State private var customMinutes = "45"
 
-    public init(
-        controller: AwakeController,
-        onOpenSettings: @escaping () -> Void,
-        onQuit: @escaping () -> Void
-    ) {
+    public init(controller: AwakeController) {
         self.controller = controller
-        self.onOpenSettings = onOpenSettings
-        self.onQuit = onQuit
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            header
             statusBlock
             modePicker
             durationRow
             Divider()
             footer
-            if let error = controller.popoverError {
-                Text(error)
-                    .font(.caption2)
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .padding(14)
         .frame(width: Self.contentSize.width, height: Self.contentSize.height, alignment: .top)
@@ -52,36 +36,6 @@ public struct AwakePanelView: View {
             Button(L10n.t("Cancel"), role: .cancel) {}
         } message: {
             Text(L10n.t("Enter minutes (1–1440). Clicking a duration starts or reschedules the session."))
-        }
-    }
-
-    // MARK: Sections
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "cup.and.saucer.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.tint)
-            Text("KeepAwake")
-                .font(.headline)
-            Spacer()
-            Button(action: onOpenSettings) {
-                Image(systemName: "gearshape")
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L10n.t("Settings"))
-            .accessibilityLabel(L10n.t("Settings"))
-
-            Button(action: onQuit) {
-                Image(systemName: "power")
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L10n.t("Quit KeepAwake"))
-            .accessibilityLabel(L10n.t("Quit KeepAwake"))
         }
     }
 
@@ -141,7 +95,8 @@ public struct AwakePanelView: View {
                 durationChip(option)
             }
             Button {
-                if case .minutes(let m) = controller.selectedDurationOption, !DurationOption.presets.contains(.minutes(m)) {
+                if case .minutes(let m) = controller.selectedDurationOption,
+                   !DurationOption.presets.contains(.minutes(m)) {
                     customMinutes = String(m)
                 }
                 showingCustomDuration = true

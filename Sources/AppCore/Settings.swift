@@ -78,7 +78,7 @@ public final class SettingsStore {
     }
 
     /// Hides the status bar item while the app keeps running in the background.
-    /// Recovery: Settings via `keepawake://settings` or `keepawake settings`.
+    /// Recovery: Settings via `agenthelper://settings` or `agenthelper settings`.
     public var hideMenuBarIcon: Bool {
         didSet { defaults.set(hideMenuBarIcon, forKey: Keys.hideMenuBarIcon) }
     }
@@ -137,6 +137,31 @@ public final class SettingsStore {
         self.agentMaxLease = defaults.object(forKey: Keys.agentMaxLease) as? TimeInterval ?? 12 * 3600
         self.showAgentBadge = defaults.object(forKey: Keys.showAgentBadge) as? Bool ?? true
         self.keepAwakeOnSessionStart = defaults.object(forKey: Keys.keepAwakeOnSessionStart) as? Bool ?? false
+    }
+
+    /// Copies KeepAwake ≤ 1.x preferences (old bundle id) into the new domain on
+    /// first launch. No-op when the new domain already has settings.
+    public static func migrateLegacyDefaultsIfNeeded(
+        to defaults: UserDefaults,
+        from legacySuiteName: String = AppInfo.legacyBundleIdentifier
+    ) {
+        let allKeys = [
+            Keys.defaultMode, Keys.defaultDuration, Keys.batteryGuardEnabled,
+            Keys.batteryGuardThreshold, Keys.notifyOnAutoStop, Keys.showCountdownInMenuBar,
+            Keys.hideMenuBarIcon, Keys.agentsEnabled, Keys.agentMode, Keys.agentIdleTTL,
+            Keys.agentMaxLease, Keys.showAgentBadge, Keys.keepAwakeOnSessionStart,
+        ]
+        // Only migrate into an empty new domain; checking a single key (e.g.
+        // defaultMode, which is rarely written) would re-run the migration and
+        // overwrite newer values.
+        let alreadyHasSettings = allKeys.contains { defaults.object(forKey: $0) != nil }
+        guard !alreadyHasSettings,
+              let legacy = UserDefaults(suiteName: legacySuiteName) else { return }
+        for key in allKeys {
+            if let value = legacy.object(forKey: key) {
+                defaults.set(value, forKey: key)
+            }
+        }
     }
 
     public var snapshot: Settings {
