@@ -30,8 +30,6 @@ public final class KeepAwakeTool: HelperTool, AgentHookHandling {
         ToolStatusSummary(isActive: controller.isActive, text: controller.headline)
     }
 
-    public var compactStatus: String { controller.headline }
-
     public var menuBarTitle: String { controller.menuBarTitle }
 
     public var popoverSize: CGSize { AwakePanelView.contentSize }

@@ -25,8 +25,6 @@ public protocol HelperTool: AnyObject, Identifiable {
     var symbol: String { get }
     var summary: String { get }
     var status: ToolStatusSummary { get }
-    /// Very short status used in the compact horizontal bar shown beside the Dock.
-    var compactStatus: String { get }
     /// Optional short text shown in the menu bar (e.g. a countdown). First
     /// non-empty value across tools wins.
     var menuBarTitle: String { get }
@@ -46,7 +44,6 @@ public protocol HelperTool: AnyObject, Identifiable {
 }
 
 public extension HelperTool {
-    var compactStatus: String { status.text }
     var menuBarTitle: String { "" }
     func start() {}
     func stop() {}

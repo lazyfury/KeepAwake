@@ -18,41 +18,22 @@ public enum FloatingPosition: String, Codable, Sendable, CaseIterable {
         case .free: return L10n.t("Free (drag to snap)")
         }
     }
-
-    /// Bottom placements (beside the Dock) render as a compact horizontal bar;
-    /// side placements render vertically.
-    public var isHorizontal: Bool {
-        self == .dockLeft || self == .dockRight
-    }
 }
 
 /// Pure layout math for the floating status panel (Cocoa screen coordinates:
-/// origin bottom-left, y grows upward).
+/// origin bottom-left, y grows upward). The panel is a compact row of
+/// app-icon-sized tiles (one tile per active agent / manual session, or a
+/// single idle tile), with no text labels.
 public enum FloatingWidgetLayout {
+    /// One tile is exactly the size of a macOS Dock app icon (48pt).
+    public static let tileSize: CGFloat = 48
+    public static let tileSpacing: CGFloat = 4
     public static let screenMargin: CGFloat = 12
-    public static let rowHeight: CGFloat = 38
-    public static let rowSpacing: CGFloat = 6
-    public static let verticalWidth: CGFloat = 200
-    // The compact bar beside the Dock must fit in the blank strip to the left or
-    // right of a centered Dock (roughly 190pt on a 1280pt-wide screen).
-    public static let horizontalHeight: CGFloat = 38
-    public static let horizontalItemWidth: CGFloat = 78
-    public static let horizontalSpacing: CGFloat = 4
-    public static let horizontalPadding: CGFloat = 8
-    public static let padding: CGFloat = 10
 
-    public static func panelSize(for position: FloatingPosition, toolCount: Int) -> CGSize {
-        let count = max(1, toolCount)
-        if position.isHorizontal {
-            let width = horizontalPadding * 2
-                + CGFloat(count) * horizontalItemWidth
-                + CGFloat(count - 1) * horizontalSpacing
-            return CGSize(width: width, height: horizontalHeight)
-        }
-        let height = padding * 2
-            + CGFloat(count) * rowHeight
-            + CGFloat(count - 1) * rowSpacing
-        return CGSize(width: verticalWidth, height: height)
+    public static func panelSize(for position: FloatingPosition, tileCount: Int) -> CGSize {
+        let count = max(1, tileCount)
+        let width = CGFloat(count) * tileSize + CGFloat(count - 1) * tileSpacing
+        return CGSize(width: width, height: tileSize)
     }
 
     /// Bottom-left origin for a snapped (or free) position.
@@ -76,7 +57,7 @@ public enum FloatingWidgetLayout {
             )
         case .dockLeft, .dockRight:
             // `visibleFrame.minY - screenFrame.minY` is the space reserved by a
-            // bottom Dock. Place the panel in the blank strip to its left/right,
+            // bottom Dock. Place the row in the blank strip to its left/right,
             // vertically centered with the Dock; with no reserved strip (hidden
             // Dock / Dock on a side) fall back to the bottom corners.
             let dockHeight = max(0, visibleFrame.minY - screenFrame.minY)
@@ -134,7 +115,7 @@ public enum FloatingWidgetLayout {
         visibleFrame: CGRect
     ) -> FloatingPosition? {
         let dockHeight = max(0, visibleFrame.minY - screenFrame.minY)
-        let bottomZone = screenFrame.minY + max(96, dockHeight + 28)
+        let bottomZone = screenFrame.minY + max(84, dockHeight + 24)
         let sideThreshold: CGFloat = 30
         if frame.minY <= bottomZone {
             if frame.midX < screenFrame.midX - screenFrame.width * 0.12 {

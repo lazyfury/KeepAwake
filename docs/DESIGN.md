@@ -31,12 +31,11 @@
 - **设置窗口**：改为 720×560 侧边栏布局 — 通用（登录启动、隐藏菜单栏图标）/ 保持唤醒 / Agent 集成 / 关于；Keeep Awake 的 AI Agent 开关与 TTL 等设置保留在 Keep Awake 页。
 - **菜单栏**：图标改为 `wrench.and.screwdriver(.fill)`（活跃时填充）；标题取各工具 `menuBarTitle` 第一个非空值（Keep Awake 的倒计时或 `AI` 徽标）；右键菜单新增「打开主窗口」。
 - **窗口定位**：`WindowPlacement.restoreOrCenter` 在内容视图布局/尺寸确定后再居中或恢复并钳制到屏幕可见区域（修复 NSHostingController 尚未布局时居中导致窗口偏出屏幕右缘的问题）。
-- **状态悬浮窗**（`AppCore.FloatingPosition/FloatingWidgetLayout` 纯布局 + `AgentHelperApp.FloatingStatusController`/`FloatingStatusView`）：`NSPanel`（borderless、non-activating、`.floating` level、跨 Space、不抢焦点）在桌面显示各工具状态。
-  - 位置：`left` / `right` → 竖向 200pt 宽面板（工具名 + 完整状态），垂直居中（左侧贴屏幕左缘、右侧贴屏幕右缘，12pt 边距）；`dockLeft` / `dockRight` → 横向紧凑条 176×38（图标 + `compactStatus`，如“未保持唤醒”“3/3 已连接”），垂直居中于 Dock 预留条（`visibleFrame.minY - screenFrame.minY`），无预留条（Dock 隐藏/侧置）时落在底部角落；`free` → 自由坐标（0.4s 同步设置，越界自动钳制）。
-  - Dock 空白区：Dock 图标区域无免权限公开 API，Dock 窗口在 CGWindowList 中为全屏层；实测 1280pt 屏 Dock 占约 887pt，左右空白约 190pt，因此紧凑条固定 176pt 以保证不遮挡图标。
-  - 吸附：`isMovableByWindowBackground` 拖动，`windowDidMove` + 0.25s 防抖后由 `FloatingWidgetLayout.snapTarget` 判定：底部区域（高 max(96, dock高度+28)）左/右 12% 外 → dockLeft/dockRight；左右边缘 30pt → left/right；否则 free 并保存坐标。切换 snapped→free 时保留当前坐标。
-  - 实时同步：0.4s 定时器读取设置（显隐/位置/free 坐标）与工具状态（SwiftUI `@Observable`），`NSApplication.didChangeScreenParametersNotification` 触发重算；面板尺寸随工具数量与布局变化。
-  - 入口：设置 → 状态悬浮窗（显隐/位置 Picker）、菜单栏右键复选「显示状态悬浮窗」、`agenthelper floating show|hide|status|position …`、`agenthelper://floating?show=&position=`；点击面板内工具项选中该工具并打开主窗口。
+- **状态悬浮窗**（`AppCore.FloatingPosition/FloatingWidgetLayout` 纯布局 + `AgentHelperApp.FloatingStatusController`/`FloatingStatusView`）：`NSPanel`（borderless、non-activating、`.floating` level、跨 Space、不抢焦点）在桌面显示**图标瓦片**，无文字。
+  - 瓦片尺寸固定 **48×48pt**（与 Dock 应用图标等大，圆角 11、渐变底、白色 logo、右下角 11pt 状态点）：每个活跃 AI Agent 一个瓦片（`coordinator.leases` 按 agent 聚合：pi=π 橙、codex=`</>` 深灰、opencode=`{}` 青绿、claude-code=`*` 砖橙；绿点=工作中）；手动 Keep Awake 会话追加杯子瓦片（蓝底、绿点）；空闲时为 Agent Helper 扳手瓦片（灰点）；`batteryPaused` / `suppression` 时为 Agent Helper 瓦片（橙点）。多瓦片横向排列（间距 4pt），悬停 tooltip 给出工具/Agent 名称、会话数或剩余时间；点击瓦片选中 Keep Awake 并打开主窗口。
+  - 位置：`left` / `right` → 行贴屏幕左/右缘（12pt 边距），垂直居中（`visibleFrame.midY`）；`dockLeft` / `dockRight` → 行垂直居中于 Dock 预留条（`visibleFrame.minY - screenFrame.minY`），无预留条（Dock 隐藏/侧置）时落在底部角落；`free` → 自由坐标（越界钳制，拖动结束后保存）。面板宽度随瓦片数变化（1 瓦片 48pt、2 瓦片 100pt、3 瓦片 152pt），由 0.4s 定时器检测状态签名变化后重排；`NSApplication.didChangeScreenParametersNotification` 触发重算。Dock 图标区无免权限公开 API（CGWindowList 中 Dock 为全屏层），48pt 瓦片行在 1280pt 屏 ~190pt 空白区内可容纳 1–3 个瓦片。
+  - 吸附：`isMovableByWindowBackground` 拖动，`windowDidMove` + 0.25s 防抖后由 `FloatingWidgetLayout.snapTarget` 判定：底部区域（高 max(84, dock高度+24)）左/右 12% 外 → dockLeft/dockRight；左右边缘 30pt → left/right；否则 free 并保存坐标。切换 snapped→free / free 状态变化时保持当前坐标。
+  - 入口：设置 → 状态悬浮窗（显隐/位置 Picker）、菜单栏右键复选「显示状态悬浮窗」、`agenthelper floating show|hide|status|position …`、`agenthelper://floating?show=&position=`。
 - **深链**：`agenthelper://main|settings|floating|icon?show=0/1|hook?...|tool?id=<tool-id>`（`keepawake://` 仍兼容），CLI `agenthelper main|settings|menubar|floating|doctor`。
 - **新增工具方式**：实现 `HelperTool`（需要 hook 事件再实现 `AgentHookHandling`）→ 在 `AppEnvironment` 构造并加入 `ToolRegistry` + `registerHandler`；外壳 UI 自动列出，无需改 shell。
 

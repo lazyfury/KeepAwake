@@ -1,10 +1,89 @@
+import AgentHookKit
 import AppCore
 import AppKit
 import SwiftUI
-import ToolKit
 
-/// Non-activating desktop panel that mirrors tool statuses; supports snapping
-/// to the left/right screen edges and the blank space beside the Dock.
+/// One app-icon-sized tile in the floating status panel.
+struct FloatingTile: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case agent(String)
+        case keepAwakeManual
+        case idle
+        case pausedBattery
+        case pausedSession
+    }
+
+    let kind: Kind
+    let title: String
+    let detail: String
+
+    var id: String {
+        switch kind {
+        case .agent(let agent): return "agent:\(agent)"
+        case .keepAwakeManual: return "manual"
+        case .idle: return "idle"
+        case .pausedBattery: return "paused-battery"
+        case .pausedSession: return "paused-session"
+        }
+    }
+
+    var tooltip: String { "\(title) — \(detail)" }
+}
+
+/// Derives the icon tiles from the coordinator state:
+/// - one tile per AI agent with active leases (agent logo + green dot)
+/// - one tile for a manual Keep Awake session (cup + green dot)
+/// - one idle tile (Agent Helper icon + gray dot) when nothing is active
+/// - one paused tile (Agent Helper icon + orange dot) for battery/session pause
+enum FloatingTileBuilder {
+    static let agentOrder = ["codex", "pi", "opencode", "claude-code"]
+
+    @MainActor
+    static func tiles(coordinator: AwakeCoordinator, settings: SettingsStore, now: Date) -> [FloatingTile] {
+        if coordinator.batteryPaused {
+            return [FloatingTile(kind: .pausedBattery, title: AppInfo.appName, detail: L10n.t("Paused: battery low"))]
+        }
+        if coordinator.suppression {
+            return [FloatingTile(kind: .pausedSession, title: AppInfo.appName, detail: L10n.t("Paused for this session"))]
+        }
+
+        var result: [FloatingTile] = []
+        let grouped = Dictionary(grouping: coordinator.leases, by: { $0.agent })
+        let agents = grouped.keys.sorted { lhs, rhs in
+            let li = agentOrder.firstIndex(of: lhs) ?? Int.max
+            let ri = agentOrder.firstIndex(of: rhs) ?? Int.max
+            return li != ri ? li < ri : lhs < rhs
+        }
+        for agent in agents {
+            let count = grouped[agent]?.count ?? 0
+            let detail = count <= 1
+                ? L10n.t("Working")
+                : L10n.format("%d sessions working", count)
+            result.append(FloatingTile(
+                kind: .agent(agent),
+                title: AgentEventRules.displayName(for: agent),
+                detail: detail
+            ))
+        }
+        if let manual = coordinator.manual {
+            let detail: String
+            if let remaining = manual.remaining(now: now) {
+                detail = L10n.format("Time left %@", DurationFormat.full(remaining))
+            } else {
+                detail = L10n.t("Indefinitely")
+            }
+            result.append(FloatingTile(kind: .keepAwakeManual, title: L10n.t("Keep Awake"), detail: detail))
+        }
+        if result.isEmpty {
+            result.append(FloatingTile(kind: .idle, title: AppInfo.appName, detail: L10n.t("Not keeping awake")))
+        }
+        return result
+    }
+}
+
+/// Non-activating desktop panel that mirrors tool/agent status as compact
+/// app-icon-sized tiles; supports snapping to the left/right screen edges and
+/// the blank space beside the Dock.
 @MainActor
 final class FloatingStatusController: NSObject, NSWindowDelegate {
     private let environment: AppEnvironment
@@ -12,20 +91,15 @@ final class FloatingStatusController: NSObject, NSWindowDelegate {
     private let hosting: NSHostingController<FloatingStatusView>
     private var timer: Timer?
     private var lastPosition: FloatingPosition?
+    private var lastTileSignature = ""
     private var isShown = false
     private var suppressMoveHandlingUntil = Date.distantPast
     private var pendingSnap: DispatchWorkItem?
 
     init(environment: AppEnvironment) {
         self.environment = environment
-        let initialPosition = environment.settings.floatingPosition
-        self.hosting = NSHostingController(
-            rootView: FloatingStatusView(environment: environment, horizontal: initialPosition.isHorizontal)
-        )
-        let size = FloatingWidgetLayout.panelSize(
-            for: initialPosition,
-            toolCount: environment.registry.tools.count
-        )
+        self.hosting = NSHostingController(rootView: FloatingStatusView(environment: environment))
+        let size = FloatingWidgetLayout.panelSize(for: environment.settings.floatingPosition, tileCount: 1)
         self.panel = FloatingPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -87,8 +161,16 @@ final class FloatingStatusController: NSObject, NSWindowDelegate {
         NSScreen.screens.first ?? NSScreen.main
     }
 
-    /// Applies settings changes (visibility / position / free origin) and keeps
-    /// the panel on screen. Called from the timer and after deep links.
+    private func currentTiles() -> [FloatingTile] {
+        FloatingTileBuilder.tiles(
+            coordinator: environment.coordinator,
+            settings: environment.settings,
+            now: environment.awakeController.now
+        )
+    }
+
+    /// Applies settings / state changes: visibility, tile count (panel width),
+    /// position, and keeps the panel on screen.
     func sync(forceReposition: Bool = false) {
         let settings = environment.settings
         guard settings.floatingWidgetEnabled else {
@@ -99,29 +181,43 @@ final class FloatingStatusController: NSObject, NSWindowDelegate {
             return
         }
         let position = settings.floatingPosition
-        var force = forceReposition
-        if !isShown { force = true }
-        if force || position != lastPosition {
-            // Switching from a snapped slot to "free" keeps the panel where it is.
-            if position == .free, let previous = lastPosition, previous != .free, isShown {
-                let origin = panel.frame.origin
-                environment.settings.floatingFreeX = Double(origin.x)
-                environment.settings.floatingFreeY = Double(origin.y)
-            }
-            let size = FloatingWidgetLayout.panelSize(
-                for: position,
-                toolCount: environment.registry.tools.count
-            )
-            if hosting.rootView.horizontal != position.isHorizontal {
-                hosting.rootView = FloatingStatusView(
-                    environment: environment,
-                    horizontal: position.isHorizontal
-                )
+        let tiles = currentTiles()
+        let signature = tiles.map(\.id).joined(separator: ",")
+        let size = FloatingWidgetLayout.panelSize(for: position, tileCount: tiles.count)
+        let wasShown = isShown
+        let needsLayout = forceReposition
+            || !wasShown
+            || position != lastPosition
+            || signature != lastTileSignature
+            || panel.frame.size != size
+
+        if needsLayout {
+            let screen = primaryScreen()
+            var forcedOrigin: CGPoint?
+            if position == .free, let screen {
+                if wasShown, lastPosition == .free, !forceReposition {
+                    // Resize / state change while free: stay where the panel is.
+                    let clamped = FloatingWidgetLayout.clampedOrigin(
+                        panel.frame.origin,
+                        panelSize: size,
+                        screenFrame: screen.frame,
+                        visibleFrame: screen.visibleFrame
+                    )
+                    settings.floatingFreeX = Double(clamped.x)
+                    settings.floatingFreeY = Double(clamped.y)
+                    forcedOrigin = clamped
+                } else if wasShown, let previous = lastPosition, previous != .free {
+                    // Switching from a snapped slot to "free" keeps the panel where it is.
+                    let origin = panel.frame.origin
+                    settings.floatingFreeX = Double(origin.x)
+                    settings.floatingFreeY = Double(origin.y)
+                }
             }
             hosting.view.frame = NSRect(origin: .zero, size: size)
-            let origin = targetOrigin(for: position, size: size)
+            let origin = forcedOrigin ?? targetOrigin(for: position, size: size)
             moveProgrammatically(to: origin, size: size)
             lastPosition = position
+            lastTileSignature = signature
         }
         if !isShown {
             panel.orderFrontRegardless()
@@ -194,106 +290,123 @@ final class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// SwiftUI content of the floating status panel.
+/// SwiftUI content of the floating status panel: a compact row of app-icon-sized
+/// tiles, each showing the agent/tool logo and a status dot (green = working,
+/// gray = idle, orange = paused). No text labels.
 struct FloatingStatusView: View {
     let environment: AppEnvironment
-    let horizontal: Bool
 
     var body: some View {
-        Group {
-            if horizontal {
-                HStack(spacing: FloatingWidgetLayout.horizontalSpacing) {
-                    ForEach(environment.registry.tools, id: \.id) { tool in
-                        pill(tool)
-                            .frame(width: FloatingWidgetLayout.horizontalItemWidth)
-                    }
-                }
-                .padding(FloatingWidgetLayout.horizontalPadding)
-            } else {
-                VStack(alignment: .leading, spacing: FloatingWidgetLayout.rowSpacing) {
-                    ForEach(environment.registry.tools, id: \.id) { tool in
-                        row(tool)
-                            .frame(height: FloatingWidgetLayout.rowHeight)
-                    }
-                }
-                .padding(FloatingWidgetLayout.padding)
-            }
-        }
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+        let tiles = FloatingTileBuilder.tiles(
+            coordinator: environment.coordinator,
+            settings: environment.settings,
+            now: environment.awakeController.now
         )
-    }
-
-    private func statusText(_ tool: any HelperTool) -> String {
-        let base = tool.status.text
-        let extra = tool.menuBarTitle
-        if !extra.isEmpty, extra != "AI", !base.contains(extra) {
-            return base + " · " + extra
-        }
-        return base
-    }
-
-    /// Compact pill for the narrow strip beside the Dock: icon + short status,
-    /// active state conveyed by accent color/weight (no extra dot -> saves width).
-    private func pill(_ tool: any HelperTool) -> some View {
-        Button {
-            select(tool.id)
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: tool.symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(tool.status.isActive ? Color.accentColor : Color.secondary)
-                Text(tool.compactStatus)
-                    .font(.system(size: 11, weight: tool.status.isActive ? .semibold : .regular))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
+        HStack(spacing: FloatingWidgetLayout.tileSpacing) {
+            ForEach(tiles) { tile in
+                tileView(tile)
             }
-            .padding(.horizontal, 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+        }
+    }
+
+    private func tileView(_ tile: FloatingTile) -> some View {
+        Button {
+            environment.selection.select("keep-awake")
+            NSApp.sendAction(#selector(AppDelegate.showMainWindowFromMenu(_:)), to: nil, from: nil)
+        } label: {
+            ZStack(alignment: .bottomTrailing) {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(tileBackground(tile.kind))
+                    .frame(width: FloatingWidgetLayout.tileSize, height: FloatingWidgetLayout.tileSize)
+                    .overlay {
+                        logo(tile.kind)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(Color.white.opacity(0.18), lineWidth: 0.5)
+                    }
+                Circle()
+                    .fill(statusDotColor(tile.kind))
+                    .frame(width: 11, height: 11)
+                    .overlay(Circle().stroke(Color.black.opacity(0.35), lineWidth: 1))
+                    .shadow(color: statusDotColor(tile.kind).opacity(0.7), radius: 2)
+                    .padding(3)
+            }
+            .frame(width: FloatingWidgetLayout.tileSize, height: FloatingWidgetLayout.tileSize)
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(.plain)
-        .help("\(tool.name) — \(statusText(tool))")
+        .help(tile.tooltip)
     }
 
-    private func row(_ tool: any HelperTool) -> some View {
-        Button {
-            select(tool.id)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: tool.symbol)
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(width: 22)
-                    .foregroundStyle(tool.status.isActive ? Color.accentColor : Color.secondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(tool.name)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Text(statusText(tool))
-                        .font(.system(size: 12, weight: tool.status.isActive ? .semibold : .regular))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if tool.status.isActive {
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 7, height: 7)
-                }
+    private func tileBackground(_ kind: FloatingTile.Kind) -> LinearGradient {
+        let colors: [Color]
+        switch kind {
+        case .agent(let agent):
+            switch agent {
+            case "pi":
+                colors = [Color(red: 0.98, green: 0.66, blue: 0.16), Color(red: 0.90, green: 0.36, blue: 0.08)]
+            case "codex":
+                colors = [Color(red: 0.30, green: 0.30, blue: 0.33), Color(red: 0.09, green: 0.09, blue: 0.11)]
+            case "opencode":
+                colors = [Color(red: 0.13, green: 0.72, blue: 0.66), Color(red: 0.05, green: 0.48, blue: 0.45)]
+            case "claude-code":
+                colors = [Color(red: 0.88, green: 0.48, blue: 0.32), Color(red: 0.66, green: 0.28, blue: 0.14)]
+            default:
+                colors = [Color(red: 0.45, green: 0.45, blue: 0.50), Color(red: 0.25, green: 0.25, blue: 0.30)]
             }
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+        case .keepAwakeManual:
+            colors = [Color(red: 0.32, green: 0.56, blue: 0.98), Color(red: 0.12, green: 0.32, blue: 0.85)]
+        case .idle, .pausedBattery, .pausedSession:
+            // Same blue gradient as the Agent Helper app icon.
+            colors = [Color(red: 0.28, green: 0.56, blue: 0.98), Color(red: 0.10, green: 0.32, blue: 0.80)]
         }
-        .buttonStyle(.plain)
-        .help("\(tool.name) — \(tool.summary)")
+        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    private func select(_ id: String) {
-        environment.selection.select(id)
-        NSApp.sendAction(#selector(AppDelegate.showMainWindowFromMenu(_:)), to: nil, from: nil)
+    @ViewBuilder
+    private func logo(_ kind: FloatingTile.Kind) -> some View {
+        switch kind {
+        case .agent("pi"):
+            Text("π")
+                .font(.system(size: 27, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .offset(y: -1)
+        case .agent("codex"):
+            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(.white)
+        case .agent("opencode"):
+            Image(systemName: "curlybraces")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+        case .agent("claude-code"):
+            Image(systemName: "asterisk")
+                .font(.system(size: 21, weight: .bold))
+                .foregroundStyle(.white)
+        case .agent(let other):
+            Text(String(other.prefix(1)).uppercased())
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+        case .keepAwakeManual:
+            Image(systemName: "cup.and.saucer.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+        case .idle, .pausedBattery, .pausedSession:
+            Image(systemName: "wrench.and.screwdriver.fill")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+    }
+
+    private func statusDotColor(_ kind: FloatingTile.Kind) -> Color {
+        switch kind {
+        case .agent, .keepAwakeManual:
+            return Color(red: 0.19, green: 0.82, blue: 0.35)
+        case .idle:
+            return Color(white: 0.78)
+        case .pausedBattery, .pausedSession:
+            return Color(red: 1.0, green: 0.62, blue: 0.04)
+        }
     }
 }

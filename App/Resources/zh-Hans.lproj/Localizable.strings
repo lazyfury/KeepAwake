@@ -9,6 +9,7 @@
 "%d min" = "%d 分钟";
 "%d of %d agents connected" = "已连接 %d / %d 个 Agent";
 "%d sessions" = "%d 个会话";
+"%d sessions working" = "%d 个会话正在工作";
 "1 hour" = "1 小时";
 "AI Agents" = "AI Agent";
 "AI agent" = "AI Agent";
@@ -41,6 +42,8 @@
 "Default duration" = "默认时长";
 "Default mode" = "默认模式";
 "Enter minutes (1–1440). Clicking a duration starts or reschedules the session." = "输入分钟数（1–1440）。点击任意时长会立即开始或重新计时。";
+"Floating Status" = "状态悬浮窗";
+"Free (drag to snap)" = "自由拖动（可吸附）";
 "General" = "通用";
 "Hide menu bar icon" = "隐藏菜单栏图标";
 "Hook CLI: %@" = "Hook CLI：%@";
@@ -66,6 +69,8 @@
 "Keep your Mac awake while you work — manually or automatically while AI agents run." = "在需要时保持 Mac 清醒 —— 手动开启，或在 AI Agent 工作时自动保持。";
 "Keeping awake" = "保持唤醒中";
 "Launch at login" = "登录时启动";
+"Left edge" = "屏幕左侧";
+"Left of Dock" = "Dock 左侧";
 "Limitations: lid-close sleep, manual Sleep, and low-battery/thermal forced sleep cannot be prevented." = "无法阻止：合盖睡眠、手动「睡眠」、低电量或热保护导致的强制睡眠。";
 "Listening on the local hook socket" = "正在监听本地 Hook 套接字";
 "Minutes" = "分钟";
@@ -87,6 +92,7 @@
 "Paused: battery low" = "已暂停：电量过低";
 "Plugged in" = "已接电源";
 "Plugged in · %d%%" = "已接电源 · %d%%";
+"Position" = "位置";
 "Power source unknown" = "电源状态未知";
 "Quit Agent Helper" = "退出 Agent Helper";
 "Refresh" = "刷新";
@@ -94,6 +100,8 @@
 "Reload OpenCode (opencode reload) or restart it to activate." = "执行 opencode reload 或重启 OpenCode 后生效。";
 "Reload pi (/reload) or restart it to activate." = "执行 /reload 或重启 pi 后生效。";
 "Restart Claude Code if it is already running." = "若 Claude Code 正在运行，请重启。";
+"Right edge" = "屏幕右侧";
+"Right of Dock" = "Dock 右侧";
 "Screen on" = "屏幕常亮";
 "Screen on also prevents the system from idle-sleeping. Background only lets the display sleep." = "屏幕常亮同时阻止系统空闲睡眠；仅后台模式允许显示器熄灭。";
 "Screen stays on" = "屏幕常亮（含系统不睡眠）";
@@ -101,6 +109,8 @@
 "Settings…" = "设置…";
 "Show AI badge in menu bar" = "菜单栏显示 AI 标记";
 "Show countdown in menu bar" = "菜单栏显示倒计时";
+"Show floating status window" = "显示状态悬浮窗";
+"Shows each tool's current status on the desktop. Drag the window near the left/right screen edges to snap to a side, or near the bottom-left/right corners to sit beside the Dock." = "在桌面上显示各工具的当前状态。把悬浮窗拖到屏幕左/右边缘会吸附到侧边，拖到左下/右下角会停在 Dock 左右两侧的空白处。";
 "Start" = "开始";
 "Stop below" = "低于此电量时停止";
 "The %@ session reached the maximum keep-awake limit and was released." = "%@ 会话达到保持唤醒时长上限，已自动释放。";
@@ -108,13 +118,4 @@
 "Time left %@" = "剩余 %@";
 "Tools" = "工具";
 "Uninstall" = "卸载";
-"Floating Status" = "状态悬浮窗";
-"Show floating status window" = "显示状态悬浮窗";
-"Position" = "位置";
-"Left edge" = "屏幕左侧";
-"Right edge" = "屏幕右侧";
-"Left of Dock" = "Dock 左侧";
-"Right of Dock" = "Dock 右侧";
-"Free (drag to snap)" = "自由拖动（可吸附）";
-"Shows each tool's current status on the desktop. Drag the window near the left/right screen edges to snap to a side, or near the bottom-left/right corners to sit beside the Dock." = "在桌面上显示各工具的当前状态。把悬浮窗拖到屏幕左/右边缘会吸附到侧边，拖到左下/右下角会停在 Dock 左右两侧的空白处。";
-"%d/%d connected" = "%d/%d 已连接";
+"Working" = "正在工作";
